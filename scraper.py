@@ -9,9 +9,8 @@ from datetime import datetime, timezone, timedelta
 from playwright.sync_api import sync_playwright
 
 # Lấy cấu hình bảo mật từ biến môi trường (GitHub Secrets)
-TELEGRAM_TOKEN = os.environ.get("9177678251:AAEgvKcOBpLPO9QeakHiSQQOIj-0rMSicjo
-", "").strip()
-TELEGRAM_CHAT_ID = os.environ.get("1785059696", "").strip()
+TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "").strip()
+TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 FB_COOKIES_RAW = os.environ.get("FB_COOKIES", "[]").strip()
 
 CONFIG_FILE = "config.json"
