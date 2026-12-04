@@ -1,0 +1,42 @@
+name: Wedding Lead Hunter (Playwright)
+
+on:
+  schedule:
+    # 00:00 đến 16:00 UTC tương đương 07:00 đến 23:00 giờ Việt Nam (chạy mỗi 20 phút)
+    - cron: '*/20 0-16 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  hunt:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies & Chromium
+        run: |
+          pip install -r requirements.txt
+          playwright install chromium
+          playwright install-deps chromium
+
+      - name: Run Playwright Scraper
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          FB_COOKIES: ${{ secrets.FB_COOKIES }}
+        run: python scraper.py
+
+      - name: Commit & Push new leads to GitHub Pages
+        run: |
+          git config --global user.name "LeadHunter Bot"
+          git config --global user.email "bot@github.com"
+          git add data/seen_ids.json docs/leads.json
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Update new wedding leads" && git push)

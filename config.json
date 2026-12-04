@@ -1,0 +1,129 @@
+{
+  "group_urls": [
+    "https://www.facebook.com/groups/THAY_LINK_NHOM_1/",
+    "https://www.facebook.com/groups/THAY_LINK_NHOM_2/"
+  ],
+  "target_regions": [
+    "Hải Phòng",
+    "Hà Nội"
+  ],
+  "max_posts_per_group": 12,
+  "max_saved_leads": 500,
+  "intent_keywords": [
+    "cần tìm",
+    "tìm thợ",
+    "tìm ekip",
+    "tìm bạn chụp",
+    "tìm studio",
+    "xin review",
+    "gợi ý",
+    "báo giá",
+    "book lịch",
+    "cần thuê",
+    "ai nhận chụp",
+    "có bác nào rảnh",
+    "cho em xin giá"
+  ],
+  "service_keywords": [
+    "phóng sự cưới",
+    "psc",
+    "chụp cưới",
+    "ăn hỏi",
+    "gia tiên",
+    "tiệc cưới",
+    "ngày cưới",
+    "quay chụp cưới",
+    "chụp ảnh cưới",
+    "candid",
+    "documentary"
+  ],
+  "negative_keywords": [
+    "bên em nhận",
+    "nhận chụp",
+    "ưu đãi",
+    "giảm giá",
+    "tuyển thợ",
+    "tuyển dụng",
+    "inbox em tư vấn",
+    "trọn gói chỉ",
+    "khuyến mãi",
+    "sale off",
+    "liên hệ hotline",
+    "book lịch ngay hôm nay"
+  ],
+  "locations": {
+    "Hải Phòng": [
+      "hải phòng",
+      "hp",
+      "ngô quyền",
+      "lê chân",
+      "hồng bàng",
+      "kiến an",
+      "thủy nguyên",
+      "dương kinh",
+      "đồ sơn",
+      "hải an",
+      "an dương",
+      "an lão",
+      "kiến thụy",
+      "tiên lãng",
+      "vĩnh bảo"
+    ],
+    "Hà Nội": [
+      "hà nội",
+      "hn",
+      "cầu giấy",
+      "đống đa",
+      "ba đình",
+      "hoàn kiếm",
+      "thanh xuân",
+      "long biên",
+      "hà đông",
+      "hai bà trưng",
+      "tây hồ",
+      "nam từ liêm",
+      "bắc từ liêm",
+      "hoàng mai",
+      "gia lâm",
+      "đông anh"
+    ],
+    "TP.HCM": [
+      "tp.hcm",
+      "tphcm",
+      "hcm",
+      "sài gòn",
+      "sg",
+      "quận 1",
+      "quận 3",
+      "quận 7",
+      "bình thạnh",
+      "thủ đức",
+      "tân bình",
+      "phú nhuận",
+      "gò vấp"
+    ],
+    "Đà Nẵng": [
+      "đà nẵng",
+      "dn",
+      "hải châu",
+      "sơn trà",
+      "ngũ hành sơn",
+      "thanh khê",
+      "liên chiểu",
+      "cẩm lệ"
+    ],
+    "Quảng Ninh": [
+      "quảng ninh",
+      "hạ long",
+      "cẩm phả",
+      "uông bí",
+      "móng cái",
+      "bãi cháy"
+    ],
+    "Hải Dương": [
+      "hải dương",
+      "chí linh",
+      "kinh môn"
+    ]
+  }
+}
