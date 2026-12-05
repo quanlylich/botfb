@@ -1,0 +1,3 @@
+git add config.json
+git commit -m "sua tu khoa"
+git push origin main
