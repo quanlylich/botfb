@@ -4,7 +4,7 @@
     "https://www.facebook.com/groups/962027428043727/",
 	"https://www.facebook.com/groups/1111068892919728/"
   ],
-  "target_regions": [],
+"target_regions": [],
   "max_posts_per_group": 16,
   "max_saved_leads": 500,
   "scan_settings": {
@@ -35,11 +35,19 @@
     "tìm ekip cưới",
     "chụp ăn hỏi",
     "chụp gia tiên",
-    "báo giá chụp cưới"
+    "báo giá chụp cưới",
+    "chụp kỉ yếu",
+	"thợ chụp",
+	"tìm thợ",
+    "chụp kỷ yếu",
+    "chụp sự kiện",
+    "tìm thợ chụp ảnh"
   ],
   "intent_keywords": [
     "cần tìm",
     "tìm thợ",
+    "tìm gấp",
+	"thợ chụp",
     "tìm ekip",
     "tìm bạn chụp",
     "tìm studio",
@@ -63,7 +71,23 @@
     "quay chụp cưới",
     "chụp ảnh cưới",
     "candid",
-    "documentary"
+    "documentary",
+    "kỉ yếu",
+    "kỷ yếu",
+    "yearbook",
+    "sự kiện",
+    "chụp sự kiện",
+    "event",
+    "khai trương",
+    "hội nghị",
+    "tất niên",
+    "ngoại cảnh",
+    "chụp ngoại cảnh",
+    "chụp áo dài",
+    "chụp chân dung",
+    "thợ chụp",
+    "chụp ảnh",
+    "chụp hình"
   ],
   "negative_keywords": [
     "bên em nhận",
