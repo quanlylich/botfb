@@ -3,12 +3,39 @@
     "https://www.facebook.com/groups/975559519737889/",
     "https://www.facebook.com/groups/962027428043727/"
   ],
-  "target_regions": [
-    "Hải Phòng",
-    "Hà Nội"
-  ],
-  "max_posts_per_group": 12,
+  "target_regions": [],
+  "max_posts_per_group": 16,
   "max_saved_leads": 500,
+  "scan_settings": {
+    "shuffle_groups": true,
+    "mode_weights": {
+      "deep_scroll": 60,
+      "group_search": 25,
+      "hybrid": 15
+    },
+    "deep_scroll_min_steps": 4,
+    "deep_scroll_max_steps": 7,
+    "hybrid_scroll_steps": 2,
+    "search_scroll_steps": 3,
+    "search_keywords_per_run": 1,
+    "delay_between_groups_sec": [
+      5,
+      11
+    ],
+    "delay_between_scrolls_sec": [
+      1.8,
+      3.6
+    ]
+  },
+  "search_keywords": [
+    "phóng sự cưới",
+    "chụp phóng sự",
+    "tìm thợ chụp cưới",
+    "tìm ekip cưới",
+    "chụp ăn hỏi",
+    "chụp gia tiên",
+    "báo giá chụp cưới"
+  ],
   "intent_keywords": [
     "cần tìm",
     "tìm thợ",

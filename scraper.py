@@ -1,14 +1,22 @@
 import os
+import sys
 import json
 import re
 import time
 import random
 import hashlib
 import requests
+from urllib.parse import quote
 from datetime import datetime, timezone, timedelta
 from playwright.sync_api import sync_playwright
 
-# Lấy cấu hình bảo mật từ biến môi trường (GitHub Secrets)
+# Đảm bảo log tiếng Việt luôn in chuẩn UTF-8 trên Windows & Linux
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8")
+
+# Lấy cấu hình bảo mật từ biến môi trường (GitHub Secrets hoặc run_bot.ps1)
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 FB_COOKIES_RAW = os.environ.get("FB_COOKIES", "[]").strip()
@@ -68,10 +76,12 @@ def send_lead_alert(lead):
     snippet_safe = escape_html(lead["snippet"][:450])
     regions_safe = escape_html(", ".join(lead["regions"]))
     keywords_safe = escape_html(", ".join(lead["keywords"]))
+    source_mode = escape_html(lead.get("source_mode", "Feed"))
     msg = (
         f"🔥 <b>PHÁT HIỆN LEAD PHÓNG SỰ CƯỚI MỚI</b>\n"
         f"📍 <b>Khu vực:</b> {regions_safe}\n"
         f"⭐ <b>Điểm khớp:</b> {lead['score']}/100\n"
+        f"🧭 <b>Chế độ quét:</b> {source_mode}\n"
         f"🏷 <b>Từ khóa:</b> {keywords_safe}\n\n"
         f"📝 <b>Nội dung:</b>\n{snippet_safe}...\n\n"
         f"🔗 <a href=\"{lead['url']}\">Mở bài viết Facebook ngay</a>"
@@ -145,12 +155,171 @@ def analyze_post(text, cfg):
 def expand_see_more(article):
     """Tự động nhấn nút 'Xem thêm' / 'See more' trong bài viết dài."""
     try:
-        see_more = article.locator('div[role="button"]:has-text("Xem thêm"), div[role="button"]:has-text("See more")').first
+        see_more = article.locator(
+            'div[role="button"]:has-text("Xem thêm"), div[role="button"]:has-text("See more")'
+        ).first
         if see_more.count() > 0 and see_more.is_visible(timeout=500):
             see_more.click(timeout=1500)
-            time.sleep(0.5)
+            time.sleep(0.4)
     except Exception:
         pass
+
+
+def check_checkpoint(page):
+    """Kiểm tra tài khoản có bị văng đăng nhập hoặc Checkpoint không."""
+    if "login" in page.url or "checkpoint" in page.url:
+        send_telegram_raw(
+            "⚠️ <b>CẢNH BÁO BOT:</b> Cookie Facebook phụ đã hết hạn hoặc bị Checkpoint.\n"
+            "Vui lòng xuất lại Cookie mới và cập nhật <code>fb_cookies.json</code> (hoặc <code>FB_COOKIES</code>)!"
+        )
+        print("[ERR] Phát hiện chuyển hướng sang Login/Checkpoint. Dừng phiên quét.")
+        return True
+    return False
+
+
+def adaptive_scroll(page, target_posts, max_steps, delay_range):
+    """Cuộn trang ngẫu nhiên theo nhịp người thật cho đến khi đủ số bài hoặc hết số nhịp."""
+    min_d, max_d = delay_range
+    last_count = 0
+    stagnant_rounds = 0
+
+    for step in range(1, max_steps + 1):
+        articles = page.locator('div[role="article"]').all()
+        cur_count = len(articles)
+        if cur_count >= target_posts:
+            break
+
+        # Cuộn xuống một khoảng ngẫu nhiên
+        delta_y = random.randint(950, 1750)
+        page.mouse.wheel(0, delta_y)
+        time.sleep(random.uniform(min_d, max_d))
+
+        # Thi thoảng nhích ngược nhẹ lên trên cho giống người đọc
+        if random.random() < 0.2:
+            page.mouse.wheel(0, -random.randint(120, 280))
+            time.sleep(random.uniform(0.5, 1.1))
+
+        new_count = page.locator('div[role="article"]').count()
+        if new_count <= last_count:
+            stagnant_rounds += 1
+            if stagnant_rounds >= 2:
+                break
+        else:
+            stagnant_rounds = 0
+        last_count = new_count
+
+    return page.locator('div[role="article"]').all()
+
+
+def process_articles(articles, base_url, max_posts, cfg, seen_ids, leads, vn_time, source_mode):
+    """Phân tích danh sách thẻ bài viết, lọc 4 lớp, gửi Telegram và chống trùng."""
+    found_here = 0
+    total_check = min(len(articles), max_posts)
+    print(f"[INFO] [{source_mode}] Tìm thấy {len(articles)} khung bài viết, kiểm tra {total_check} bài...")
+
+    for article in articles[:max_posts]:
+        try:
+            expand_see_more(article)
+            text = article.inner_text(timeout=3000).strip()
+            if len(text) < 25:
+                continue
+
+            # Trích xuất link gốc bài viết
+            link_el = article.locator('a[href*="/posts/"], a[href*="/permalink/"]').first
+            href = link_el.get_attribute("href", timeout=1500) if link_el.count() > 0 else base_url
+            clean_url = href.split("?")[0] if href else base_url
+            if clean_url.startswith("/"):
+                clean_url = "https://www.facebook.com" + clean_url
+
+            # Tạo ID chống trùng dựa trên link bài (ưu tiên) hoặc nội dung đầu
+            if "/posts/" in clean_url or "/permalink/" in clean_url:
+                post_id = hashlib.md5(clean_url.encode("utf-8")).hexdigest()
+            else:
+                post_id = hashlib.md5((clean_url + text[:100]).encode("utf-8")).hexdigest()
+
+            if post_id in seen_ids:
+                continue
+
+            analysis = analyze_post(text, cfg)
+            if analysis:
+                lines = [ln.strip() for ln in text.split("\n") if ln.strip()]
+                title = lines[0][:100] if lines else "Bài đăng Facebook"
+
+                lead_data = {
+                    "id": post_id,
+                    "title": title,
+                    "snippet": text[:800],
+                    "url": clean_url,
+                    "regions": analysis["regions"],
+                    "keywords": analysis["keywords"],
+                    "score": analysis["score"],
+                    "source_mode": source_mode,
+                    "found_at": vn_time,
+                    "status": "Mới",
+                }
+                send_lead_alert(lead_data)
+                leads.insert(0, lead_data)
+                seen_ids.add(post_id)
+                found_here += 1
+                print(f"[NEW LEAD] ({source_mode}) {analysis['regions']} | {analysis['score']}đ | {clean_url}")
+        except Exception:
+            continue
+
+    return found_here
+
+
+def choose_scan_mode(scan_cfg, has_search_keywords):
+    """Chọn ngẫu nhiên chế độ quét theo trọng số cấu hình trong config.json."""
+    if not has_search_keywords:
+        return "deep_scroll"
+
+    weights_cfg = scan_cfg.get("mode_weights", {})
+    modes = ["deep_scroll", "group_search", "hybrid"]
+    weights = [
+        max(0, int(weights_cfg.get("deep_scroll", 60))),
+        max(0, int(weights_cfg.get("group_search", 25))),
+        max(0, int(weights_cfg.get("hybrid", 15))),
+    ]
+    if sum(weights) <= 0:
+        return "deep_scroll"
+    return random.choices(modes, weights=weights, k=1)[0]
+
+
+def run_feed_scan(page, base_url, max_posts, scroll_steps, delay_scroll, cfg, seen_ids, leads, vn_time, label):
+    target_url = base_url.rstrip("/") + "/?sorting_setting=CHRONOLOGICAL"
+    print(f"[INFO] [{label}] Mở trang nhóm (mới nhất): {target_url}")
+    page.goto(target_url, wait_until="domcontentloaded", timeout=35000)
+    time.sleep(random.uniform(3.5, 6.5))
+
+    if check_checkpoint(page):
+        return None
+
+    articles = adaptive_scroll(page, max_posts, scroll_steps, delay_scroll)
+    return process_articles(articles, base_url, max_posts, cfg, seen_ids, leads, vn_time, label)
+
+
+def run_group_search_scan(page, base_url, search_keywords, kw_count, max_posts, scroll_steps, delay_scroll, cfg, seen_ids, leads, vn_time):
+    chosen_kws = random.sample(search_keywords, k=min(kw_count, len(search_keywords)))
+    total_found = 0
+
+    for kw in chosen_kws:
+        search_url = f"{base_url.rstrip('/')}/search/?q={quote(kw)}"
+        label = f"Group Search: '{kw}'"
+        print(f"[INFO] [{label}] Tìm kiếm nội bộ: {search_url}")
+        page.goto(search_url, wait_until="domcontentloaded", timeout=35000)
+        time.sleep(random.uniform(3.5, 6.5))
+
+        if check_checkpoint(page):
+            return None
+
+        articles = adaptive_scroll(page, max_posts, scroll_steps, delay_scroll)
+        found = process_articles(articles, base_url, max_posts, cfg, seen_ids, leads, vn_time, label)
+        total_found += found
+
+        if len(chosen_kws) > 1:
+            time.sleep(random.uniform(3.0, 6.0))
+
+    return total_found
 
 
 def scrape_groups():
@@ -162,14 +331,28 @@ def scrape_groups():
 
     cookies = parse_cookies(FB_COOKIES_RAW)
     if not cookies:
-        print("[ERR] Chưa cấu hình FB_COOKIES hợp lệ trong GitHub Secrets.")
+        print("[ERR] Chưa cấu hình FB_COOKIES hợp lệ.")
         return
+
+    scan_cfg = cfg.get("scan_settings", {})
+    if scan_cfg.get("shuffle_groups", True):
+        random.shuffle(group_urls)
+
+    search_keywords = [k.strip() for k in cfg.get("search_keywords", []) if k.strip()]
+    max_posts = int(cfg.get("max_posts_per_group", 16))
+    max_saved = int(cfg.get("max_saved_leads", 500))
+
+    deep_min = int(scan_cfg.get("deep_scroll_min_steps", 4))
+    deep_max = int(scan_cfg.get("deep_scroll_max_steps", 7))
+    hybrid_steps = int(scan_cfg.get("hybrid_scroll_steps", 2))
+    search_steps = int(scan_cfg.get("search_scroll_steps", 3))
+    kw_per_run = int(scan_cfg.get("search_keywords_per_run", 1))
+    delay_groups = scan_cfg.get("delay_between_groups_sec", [5, 11])
+    delay_scroll = scan_cfg.get("delay_between_scrolls_sec", [1.8, 3.6])
 
     seen_ids = set(load_json(SEEN_FILE, []))
     leads = load_json(LEADS_FILE, [])
     new_count = 0
-    max_posts = int(cfg.get("max_posts_per_group", 12))
-    max_saved = int(cfg.get("max_saved_leads", 500))
     vn_time = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d %H:%M")
 
     with sync_playwright() as p:
@@ -185,76 +368,59 @@ def scrape_groups():
         context.add_cookies(cookies)
         page = context.new_page()
 
-        for base_url in group_urls:
-            target_url = base_url.rstrip("/") + "/?sorting_setting=CHRONOLOGICAL"
-            print(f"[INFO] Đang quét: {target_url}")
+        for idx, base_url in enumerate(group_urls, start=1):
+            mode = choose_scan_mode(scan_cfg, bool(search_keywords))
+            print(f"[INFO] --- Nhóm {idx}/{len(group_urls)} | Chế độ Random: {mode.upper()} ---")
 
             try:
-                page.goto(target_url, wait_until="domcontentloaded", timeout=35000)
-                time.sleep(random.uniform(4, 7))
-
-                # Kiểm tra phiên đăng nhập / Checkpoint
-                if "login" in page.url or "checkpoint" in page.url:
-                    send_telegram_raw(
-                        "⚠️ <b>CẢNH BÁO BOT:</b> Cookie Facebook phụ đã hết hạn hoặc bị Checkpoint.\n"
-                        "Vui lòng xuất lại Cookie mới và cập nhật <code>FB_COOKIES</code> trên GitHub Secrets!"
+                if mode == "deep_scroll":
+                    steps = random.randint(deep_min, max(deep_min, deep_max))
+                    res = run_feed_scan(
+                        page, base_url, max_posts, steps, delay_scroll,
+                        cfg, seen_ids, leads, vn_time, f"Deep Scroll ({steps} nhịp)"
                     )
-                    browser.close()
-                    return
+                    if res is None:
+                        browser.close()
+                        return
+                    new_count += res
 
-                # Cuộn nhẹ để tải các bài đăng mới nhất
-                for _ in range(2):
-                    page.mouse.wheel(0, random.randint(900, 1500))
-                    time.sleep(random.uniform(2, 4))
+                elif mode == "group_search":
+                    res = run_group_search_scan(
+                        page, base_url, search_keywords, kw_per_run, max_posts,
+                        search_steps, delay_scroll, cfg, seen_ids, leads, vn_time
+                    )
+                    if res is None:
+                        browser.close()
+                        return
+                    new_count += res
 
-                articles = page.locator('div[role="article"]').all()
-                print(f"[INFO] Tìm thấy {len(articles)} khung bài viết, đang kiểm tra {min(len(articles), max_posts)} bài đầu...")
+                else:  # hybrid: cuộn nhẹ trang chủ + tìm kiếm 1 từ khóa nội bộ
+                    res_feed = run_feed_scan(
+                        page, base_url, max(6, max_posts // 2), hybrid_steps, delay_scroll,
+                        cfg, seen_ids, leads, vn_time, f"Hybrid Feed ({hybrid_steps} nhịp)"
+                    )
+                    if res_feed is None:
+                        browser.close()
+                        return
+                    new_count += res_feed
 
-                for article in articles[:max_posts]:
-                    try:
-                        expand_see_more(article)
-                        text = article.inner_text(timeout=3000).strip()
-                        if len(text) < 25:
-                            continue
+                    time.sleep(random.uniform(2.5, 5.0))
 
-                        # Trích xuất link gốc bài viết
-                        link_el = article.locator('a[href*="/posts/"], a[href*="/permalink/"]').first
-                        href = link_el.get_attribute("href", timeout=1500) if link_el.count() > 0 else base_url
-                        clean_url = href.split("?")[0] if href else base_url
-                        if clean_url.startswith("/"):
-                            clean_url = "https://www.facebook.com" + clean_url
+                    res_search = run_group_search_scan(
+                        page, base_url, search_keywords, 1, max(8, max_posts // 2),
+                        search_steps, delay_scroll, cfg, seen_ids, leads, vn_time
+                    )
+                    if res_search is None:
+                        browser.close()
+                        return
+                    new_count += res_search
 
-                        post_id = hashlib.md5((clean_url + text[:80]).encode("utf-8")).hexdigest()
-                        if post_id in seen_ids:
-                            continue
+                if idx < len(group_urls):
+                    sleep_sec = random.uniform(delay_groups[0], delay_groups[1])
+                    time.sleep(sleep_sec)
 
-                        analysis = analyze_post(text, cfg)
-                        if analysis:
-                            lines = [ln.strip() for ln in text.split("\n") if ln.strip()]
-                            title = lines[0][:100] if lines else "Bài đăng Facebook"
-
-                            lead_data = {
-                                "id": post_id,
-                                "title": title,
-                                "snippet": text[:800],
-                                "url": clean_url,
-                                "regions": analysis["regions"],
-                                "keywords": analysis["keywords"],
-                                "score": analysis["score"],
-                                "found_at": vn_time,
-                                "status": "Mới",
-                            }
-                            send_lead_alert(lead_data)
-                            leads.insert(0, lead_data)
-                            seen_ids.add(post_id)
-                            new_count += 1
-                            print(f"[NEW LEAD] {analysis['regions']} | {analysis['score']}đ | {clean_url}")
-                    except Exception:
-                        continue
-
-                time.sleep(random.uniform(5, 10))
             except Exception as e:
-                print(f"[ERR] Lỗi khi quét {target_url}: {e}")
+                print(f"[ERR] Lỗi khi quét {base_url} (chế độ {mode}): {e}")
 
         browser.close()
 
