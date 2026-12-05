@@ -3,3 +3,6 @@ __pycache__/
 .venv/
 .env
 .DS_Store
+fb_cookies.json
+run_bot.ps1
+bot_log.txt
