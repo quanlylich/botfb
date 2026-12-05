@@ -1,9 +1,9 @@
 name: Wedding Lead Hunter (Playwright)
 
 on:
-  schedule:
+  #schedule:
     # 00:00 đến 16:00 UTC tương đương 07:00 đến 23:00 giờ Việt Nam (chạy mỗi 20 phút)
-    - cron: '*/20 0-16 * * *'
+    #- cron: '*/20 0-16 * * *'
   workflow_dispatch:
 
 permissions:
