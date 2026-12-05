@@ -77,8 +77,12 @@ def send_lead_alert(lead):
     regions_safe = escape_html(", ".join(lead["regions"]))
     keywords_safe = escape_html(", ".join(lead["keywords"]))
     source_mode = escape_html(lead.get("source_mode", "Feed"))
+    group_safe = escape_html(lead.get("group_name", "Nhóm Facebook"))
+    posted_safe = escape_html(lead.get("posted_at") or lead.get("found_at") or "")
     msg = (
         f"🔥 <b>PHÁT HIỆN LEAD CHỤP ẢNH MỚI</b>\n"
+        f"👥 <b>Nhóm:</b> {group_safe}\n"
+        f"🕒 <b>Đăng lúc:</b> {posted_safe}\n"
         f"📍 <b>Khu vực:</b> {regions_safe}\n"
         f"⭐ <b>Điểm khớp:</b> {lead['score']}/100\n"
         f"🧭 <b>Chế độ quét:</b> {source_mode}\n"
@@ -277,6 +281,166 @@ def extract_post_url(article, base_url):
     return base_url
 
 
+
+def extract_group_name(page, base_url):
+    """Lấy tên nhóm Facebook hiện tại từ tiêu đề trang hoặc thẻ h1."""
+    fallback_id = base_url.rstrip("/").split("/")[-1]
+    fallback_name = f"Nhóm #{fallback_id}" if fallback_id else "Nhóm Facebook"
+    try:
+        name = page.evaluate(
+            """() => {
+                // Ưu tiên thẻ h1 là tên nhóm trong giao diện Facebook
+                const h1s = Array.from(document.querySelectorAll('h1'));
+                for (const h of h1s) {
+                    const txt = (h.innerText || h.textContent || '').trim();
+                    if (txt && txt.length >= 2 && txt.toLowerCase() !== 'facebook' && !txt.toLowerCase().includes('kết quả tìm kiếm')) {
+                        return txt;
+                    }
+                }
+                // Dự phòng: đọc link tên nhóm trên thanh tiêu đề phụ (trang Group Search)
+                const groupLink = document.querySelector('a[href*="/groups/"] span');
+                if (groupLink) {
+                    const txt = (groupLink.innerText || '').trim();
+                    if (txt && txt.length >= 3) return txt;
+                }
+                // Dự phòng: đọc document.title và cắt bỏ phần "| Facebook" hoặc "(1) "
+                let title = (document.title || '').trim();
+                title = title.replace(/^\(\d+\)\s*/, '');
+                title = title.replace(/\s*\|\s*Facebook$/i, '').trim();
+                if (title && title.toLowerCase() !== 'facebook' && !title.toLowerCase().includes('tìm kiếm')) {
+                    return title;
+                }
+                return '';
+            }"""
+        )
+        cleaned = " ".join((name or "").split()).strip()
+        return cleaned if cleaned else fallback_name
+    except Exception:
+        return fallback_name
+
+
+def parse_fb_time_to_vn_str(raw_time, now_dt):
+    """
+    Chuyển chuỗi thời gian Facebook (VD: '7 giờ', '15 phút', 'Hôm qua lúc 14:30',
+    '5 tháng 12 lúc 10:20', '3 ngày', '2h') sang định dạng chuẩn 'YYYY-MM-DD HH:MM' để sắp xếp chính xác.
+    """
+    if not raw_time:
+        return None
+    s = " ".join(str(raw_time).lower().split()).strip()
+    if not s:
+        return None
+
+    # Vừa xong / Just now
+    if "vừa xong" in s or "just now" in s or "bây giờ" in s:
+        return now_dt.strftime("%Y-%m-%d %H:%M")
+
+    # Tách giờ:phút nếu có (VD: "lúc 14:30" hoặc "at 14:30")
+    hm_match = re.search(r"(?:lúc|at)?\s*(\d{1,2}):(\d{2})", s)
+    parsed_hour = int(hm_match.group(1)) if hm_match else None
+    parsed_min = int(hm_match.group(2)) if hm_match else None
+
+    # Hôm qua / Yesterday
+    if "hôm qua" in s or "yesterday" in s:
+        dt = now_dt - timedelta(days=1)
+        if parsed_hour is not None and 0 <= parsed_hour <= 23 and 0 <= parsed_min <= 59:
+            dt = dt.replace(hour=parsed_hour, minute=parsed_min)
+        return dt.strftime("%Y-%m-%d %H:%M")
+
+    # Tuyệt đối tiếng Việt: "5 tháng 12, 2026" hoặc "5 tháng 12 lúc 14:30" (kiểm tra TRƯỚC tương đối)
+    vn_date = re.search(r"(\d{1,2})\s*tháng\s*(\d{1,2})(?:\s*,?\s*(\d{4}))?", s)
+    if vn_date:
+        day = int(vn_date.group(1))
+        month = int(vn_date.group(2))
+        year = int(vn_date.group(3)) if vn_date.group(3) else now_dt.year
+        hour = parsed_hour if (parsed_hour is not None and 0 <= parsed_hour <= 23) else 0
+        minute = parsed_min if (parsed_min is not None and 0 <= parsed_min <= 59) else 0
+        try:
+            dt = datetime(year, month, day, hour, minute, tzinfo=now_dt.tzinfo)
+            if not vn_date.group(3) and dt > now_dt + timedelta(days=1):
+                dt = dt.replace(year=year - 1)
+            return dt.strftime("%Y-%m-%d %H:%M")
+        except ValueError:
+            pass
+
+    # Tuyệt đối dạng DD/MM/YYYY
+    slash_date = re.search(r"(\d{1,2})/(\d{1,2})/(\d{4})", s)
+    if slash_date:
+        day, month, year = int(slash_date.group(1)), int(slash_date.group(2)), int(slash_date.group(3))
+        hour = parsed_hour if (parsed_hour is not None and 0 <= parsed_hour <= 23) else 0
+        minute = parsed_min if (parsed_min is not None and 0 <= parsed_min <= 59) else 0
+        try:
+            dt = datetime(year, month, day, hour, minute, tzinfo=now_dt.tzinfo)
+            return dt.strftime("%Y-%m-%d %H:%M")
+        except ValueError:
+            pass
+
+    # Tương đối: giây / phút / giờ / ngày / tuần / tháng
+    rel_patterns = [
+        (r"(\d+)\s*(?:giây|sec|s\b)", "seconds"),
+        (r"(\d+)\s*(?:phút|min|m\b)", "minutes"),
+        (r"(\d+)\s*(?:giờ|hr|h\b)", "hours"),
+        (r"(\d+)\s*(?:ngày|day|d\b)", "days"),
+        (r"(\d+)\s*(?:tuần|wk|w\b)", "weeks"),
+        (r"(\d+)\s*(?:tháng|mo\b)", "months"),
+    ]
+    for pat, unit in rel_patterns:
+        m = re.search(pat, s)
+        if m:
+            val = int(m.group(1))
+            if unit == "seconds":
+                dt = now_dt - timedelta(seconds=val)
+            elif unit == "minutes":
+                dt = now_dt - timedelta(minutes=val)
+            elif unit == "hours":
+                dt = now_dt - timedelta(hours=val)
+            elif unit == "days":
+                dt = now_dt - timedelta(days=val)
+            elif unit == "weeks":
+                dt = now_dt - timedelta(weeks=val)
+            else:
+                dt = now_dt - timedelta(days=val * 30)
+            return dt.strftime("%Y-%m-%d %H:%M")
+
+    return None
+
+
+def extract_post_time(article, now_dt):
+    """
+    Trích xuất thời gian đăng bài từ khung article (chỉ đọc phần đầu bài viết chính, bỏ qua bình luận).
+    Trả về tuple: (posted_at_iso_vn, posted_at_raw)
+    """
+    time_pattern = re.compile(
+        r"(\d+\s*(?:giây|phút|giờ|ngày|tuần|tháng|h|m|d|w)\b|vừa xong|hôm qua|just now|yesterday|\d{1,2}\s*tháng\s*\d{1,2}|\d{1,2}/\d{1,2}/\d{4})",
+        re.IGNORECASE,
+    )
+    try:
+        candidates = article.evaluate(
+            """(el) => {
+                const out = [];
+                const nodes = Array.from(el.querySelectorAll('a[role="link"], abbr, span[id]'));
+                for (const n of nodes.slice(0, 25)) {
+                    const closestArt = n.closest('[role="article"]');
+                    if (closestArt && closestArt !== el) continue;
+                    if (n.closest('[aria-label*="Bình luận"], [aria-label*="Comment"]')) continue;
+                    const aria = (n.getAttribute('aria-label') || '').trim();
+                    const txt = (n.innerText || n.textContent || '').trim();
+                    if (aria && aria.length <= 60) out.push(aria);
+                    if (txt && txt.length <= 40) out.push(txt);
+                }
+                return out;
+            }"""
+        )
+        for cand in candidates:
+            if time_pattern.search(cand):
+                parsed = parse_fb_time_to_vn_str(cand, now_dt)
+                if parsed:
+                    return parsed, cand.strip()
+    except Exception:
+        pass
+
+    return now_dt.strftime("%Y-%m-%d %H:%M"), ""
+
+
 def extract_main_post_text(article):
     """
     Trích xuất nội dung bài viết chính trực tiếp từ DOM đang hiển thị (KHÔNG dùng detached clone.innerText),
@@ -455,7 +619,7 @@ def adaptive_scroll(page, target_posts, max_steps, delay_range, is_search=False)
     return page.locator(final_selector).all(), final_selector
 
 
-def process_articles(articles, selector_used, base_url, max_posts, cfg, seen_ids, leads, vn_time, source_mode):
+def process_articles(articles, selector_used, base_url, group_name, max_posts, cfg, seen_ids, leads, now_dt, vn_time, source_mode):
     """Phân tích danh sách khung bài viết, bỏ qua bình luận, lọc 4 lớp và in log đầy đủ kể cả bài rỗng."""
     found_here = 0
     checked_posts = 0
@@ -488,8 +652,9 @@ def process_articles(articles, selector_used, base_url, max_posts, cfg, seen_ids
             checked_posts += 1
             short_preview = " ".join(text.split())[:110]
 
-            # Trích xuất link gốc bài viết cụ thể (có hover chống lazy-load)
+            # Trích xuất link gốc bài viết cụ thể (có hover chống lazy-load) & thời gian đăng
             clean_url = extract_post_url(article, base_url)
+            posted_at, posted_at_raw = extract_post_time(article, now_dt)
 
             # Tạo ID chống trùng dựa trên link bài (ưu tiên) hoặc nội dung đầu
             if "/posts/" in clean_url or "/permalink/" in clean_url:
@@ -511,6 +676,10 @@ def process_articles(articles, selector_used, base_url, max_posts, cfg, seen_ids
                     "title": title,
                     "snippet": text[:800],
                     "url": clean_url,
+                    "group_name": group_name,
+                    "group_url": base_url,
+                    "posted_at": posted_at,
+                    "posted_at_raw": posted_at_raw,
                     "regions": analysis["regions"],
                     "keywords": analysis["keywords"],
                     "score": analysis["score"],
@@ -552,7 +721,7 @@ def choose_scan_mode(scan_cfg, has_search_keywords):
     return random.choices(modes, weights=weights, k=1)[0]
 
 
-def run_feed_scan(page, base_url, max_posts, scroll_steps, delay_scroll, cfg, seen_ids, leads, vn_time, label):
+def run_feed_scan(page, base_url, max_posts, scroll_steps, delay_scroll, cfg, seen_ids, leads, now_dt, vn_time, label):
     target_url = base_url.rstrip("/") + "/?sorting_setting=CHRONOLOGICAL"
     print(f"[INFO] [{label}] Mở trang nhóm (mới nhất): {target_url}")
     page.goto(target_url, wait_until="domcontentloaded", timeout=35000)
@@ -561,11 +730,13 @@ def run_feed_scan(page, base_url, max_posts, scroll_steps, delay_scroll, cfg, se
     if check_checkpoint(page):
         return None
 
+    group_name = extract_group_name(page, base_url)
+    print(f"[INFO] [{label}] Tên nhóm: {group_name}")
     articles, selector_used = adaptive_scroll(page, max_posts, scroll_steps, delay_scroll, is_search=False)
-    return process_articles(articles, selector_used, base_url, max_posts, cfg, seen_ids, leads, vn_time, label)
+    return process_articles(articles, selector_used, base_url, group_name, max_posts, cfg, seen_ids, leads, now_dt, vn_time, label)
 
 
-def run_group_search_scan(page, base_url, search_keywords, kw_count, max_posts, scroll_steps, delay_scroll, cfg, seen_ids, leads, vn_time):
+def run_group_search_scan(page, base_url, search_keywords, kw_count, max_posts, scroll_steps, delay_scroll, cfg, seen_ids, leads, now_dt, vn_time, known_group_name=None):
     chosen_kws = random.sample(search_keywords, k=min(kw_count, len(search_keywords)))
     total_found = 0
 
@@ -579,8 +750,9 @@ def run_group_search_scan(page, base_url, search_keywords, kw_count, max_posts, 
         if check_checkpoint(page):
             return None
 
+        group_name = known_group_name or extract_group_name(page, base_url)
         articles, selector_used = adaptive_scroll(page, max_posts, scroll_steps, delay_scroll, is_search=True)
-        found = process_articles(articles, selector_used, base_url, max_posts, cfg, seen_ids, leads, vn_time, label)
+        found = process_articles(articles, selector_used, base_url, group_name, max_posts, cfg, seen_ids, leads, now_dt, vn_time, label)
         total_found += found
 
         if len(chosen_kws) > 1:
@@ -620,7 +792,8 @@ def scrape_groups():
     seen_ids = set(load_json(SEEN_FILE, []))
     leads = load_json(LEADS_FILE, [])
     new_count = 0
-    vn_time = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d %H:%M")
+    now_dt = datetime.now(timezone(timedelta(hours=7)))
+    vn_time = now_dt.strftime("%Y-%m-%d %H:%M")
 
     with sync_playwright() as p:
         browser = p.chromium.launch(
@@ -644,7 +817,7 @@ def scrape_groups():
                     steps = random.randint(deep_min, max(deep_min, deep_max))
                     res = run_feed_scan(
                         page, base_url, max_posts, steps, delay_scroll,
-                        cfg, seen_ids, leads, vn_time, f"Deep Scroll ({steps} nhịp)"
+                        cfg, seen_ids, leads, now_dt, vn_time, f"Deep Scroll ({steps} nhịp)"
                     )
                     if res is None:
                         browser.close()
@@ -654,7 +827,7 @@ def scrape_groups():
                 elif mode == "group_search":
                     res = run_group_search_scan(
                         page, base_url, search_keywords, kw_per_run, max_posts,
-                        search_steps, delay_scroll, cfg, seen_ids, leads, vn_time
+                        search_steps, delay_scroll, cfg, seen_ids, leads, now_dt, vn_time
                     )
                     if res is None:
                         browser.close()
@@ -664,7 +837,7 @@ def scrape_groups():
                 else:  # hybrid: cuộn nhẹ trang chủ + tìm kiếm 1 từ khóa nội bộ
                     res_feed = run_feed_scan(
                         page, base_url, max(6, max_posts // 2), hybrid_steps, delay_scroll,
-                        cfg, seen_ids, leads, vn_time, f"Hybrid Feed ({hybrid_steps} nhịp)"
+                        cfg, seen_ids, leads, now_dt, vn_time, f"Hybrid Feed ({hybrid_steps} nhịp)"
                     )
                     if res_feed is None:
                         browser.close()
@@ -675,7 +848,7 @@ def scrape_groups():
 
                     res_search = run_group_search_scan(
                         page, base_url, search_keywords, 1, max(8, max_posts // 2),
-                        search_steps, delay_scroll, cfg, seen_ids, leads, vn_time
+                        search_steps, delay_scroll, cfg, seen_ids, leads, now_dt, vn_time
                     )
                     if res_search is None:
                         browser.close()

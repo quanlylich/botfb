@@ -776,6 +776,45 @@
       background: rgba(244, 63, 94, 0.12);
     }
 
+  
+    .lead-source-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--text-secondary);
+      padding: 6px 10px;
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px solid rgba(35, 48, 79, 0.75);
+      border-radius: var(--radius-sm);
+    }
+    .lead-group-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: #93c5fd;
+      text-decoration: none;
+      font-weight: 500;
+      max-width: 62%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .lead-group-link:hover {
+      text-decoration: underline;
+      color: #bfdbfe;
+    }
+    .lead-posted-time {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      color: #cbd5e1;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
   </style>
 </head>
 <body>
@@ -852,7 +891,8 @@
           <input type="text" id="searchInput" placeholder="Tìm nội dung bài đăng, từ khóa, ghi chú..." />
         </div>
         <select id="sortSelect" class="control-select">
-          <option value="newest">Sắp xếp: Mới nhất</option>
+          <option value="posted_newest" selected>Sắp xếp: Thời gian đăng bài mới nhất</option>
+          <option value="found_newest">Sắp xếp: Thời gian quét mới nhất</option>
           <option value="score">Sắp xếp: Điểm khớp cao nhất</option>
         </select>
       </div>
@@ -933,7 +973,11 @@
         id: 'demo_1',
         title: 'Tìm thợ chụp phóng sự cưới tại Hải Phòng tháng 12',
         snippet: 'Chào mọi người, mình cần tìm ekip chụp phóng sự cưới (1 máy ảnh + 1 quay) cho lễ ăn hỏi và tiệc cưới tại Lê Chân, Hải Phòng vào giữa tháng 12 này. Phong cách tự nhiên, bắt khoảnh khắc candid. Ai nhận chụp cho mình xin báo giá và album mẫu nhé!',
-        url: 'https://www.facebook.com/groups/example/posts/1001',
+        url: 'https://www.facebook.com/groups/975559519737889/posts/1001',
+        group_name: 'Hội Cưới Hỏi Hải Phòng',
+        group_url: 'https://www.facebook.com/groups/975559519737889/',
+        posted_at: '2026-12-05 22:10',
+        posted_at_raw: '1 giờ',
         regions: ['Hải Phòng'],
         keywords: ['cần tìm', 'tìm ekip', 'phóng sự cưới', 'ăn hỏi', 'báo giá'],
         score: 95,
@@ -944,7 +988,11 @@
         id: 'demo_2',
         title: 'Xin review thợ chụp ảnh gia tiên + tiệc cưới Hà Nội',
         snippet: 'Các cô dâu ở Cầu Giấy, Hà Nội cho em xin review một vài bạn chụp PSC có tâm, màu ảnh trong trẻo không bị sến ạ. Nhà em tổ chức gọn trong 1 ngày cuối tuần sau, ngân sách tầm 8-12tr.',
-        url: 'https://www.facebook.com/groups/example/posts/1002',
+        url: 'https://www.facebook.com/groups/962027428043727/posts/1002',
+        group_name: 'Review Studio & Phóng Sự Cưới Miền Bắc',
+        group_url: 'https://www.facebook.com/groups/962027428043727/',
+        posted_at: '2026-12-05 18:45',
+        posted_at_raw: '4 giờ',
         regions: ['Hà Nội'],
         keywords: ['xin review', 'psc', 'gia tiên', 'tiệc cưới'],
         score: 85,
@@ -955,7 +1003,11 @@
         id: 'demo_3',
         title: 'Book lịch chụp phóng sự cưới gấp ở Ngô Quyền HP',
         snippet: 'Thợ cũ nhà mình vừa báo bận đột xuất, có bác nào rảnh ngày 20/12 ở Ngô Quyền, Hải Phòng nhận chụp ảnh cưới phóng sự không ạ? Báo giá giúp mình qua inbox luôn nhé.',
-        url: 'https://www.facebook.com/groups/example/posts/1003',
+        url: 'https://www.facebook.com/groups/1111068892919728/posts/1003',
+        group_name: 'Cho thuê trang phục - Studio - Chụp ảnh concept Hải Dương',
+        group_url: 'https://www.facebook.com/groups/1111068892919728/',
+        posted_at: '2026-12-05 15:20',
+        posted_at_raw: '7 giờ',
         regions: ['Hải Phòng'],
         keywords: ['book lịch', 'có bác nào rảnh', 'phóng sự cưới', 'báo giá'],
         score: 90,
@@ -969,7 +1021,7 @@
     let activeRegion = 'Tất cả';
     let activeStatus = 'Tất cả';
     let searchQuery = '';
-    let sortBy = 'newest';
+    let sortBy = 'posted_newest';
     let currentModalUrl = '';
 
     function loadUserState() {
@@ -1122,6 +1174,30 @@
       document.getElementById('kpiRate').textContent = `Tỷ lệ chốt / đã liên hệ: ${rate}%`;
     }
 
+        function getTimeSortValue(dateStr) {
+      if (!dateStr) return 0;
+      const normalized = String(dateStr).trim().replace(' ', 'T');
+      const ts = Date.parse(normalized);
+      return Number.isNaN(ts) ? 0 : ts;
+    }
+
+    function getGroupInfo(lead) {
+      if (lead.group_name) {
+        return {
+          name: lead.group_name,
+          url: lead.group_url || lead.url || '#'
+        };
+      }
+      const m = String(lead.group_url || lead.url || '').match(/facebook\.com\/groups\/([^/?#]+)/i);
+      if (m && m[1]) {
+        return {
+          name: `Nhóm #${m[1]}`,
+          url: `https://www.facebook.com/groups/${m[1]}/`
+        };
+      }
+      return { name: 'Nhóm Facebook', url: lead.url || '#' };
+    }
+
     function renderLeads() {
       const grid = document.getElementById('leadsGrid');
       const q = searchQuery.trim().toLowerCase();
@@ -1135,7 +1211,7 @@
 
         if (q) {
           const note = getLeadNote(lead).toLowerCase();
-          const haystack = `${lead.title} ${lead.snippet} ${(lead.keywords || []).join(' ')} ${regions.join(' ')} ${note}`.toLowerCase();
+          const haystack = `${lead.title} ${lead.snippet} ${lead.group_name || ''} ${(lead.keywords || []).join(' ')} ${regions.join(' ')} ${note}`.toLowerCase();
           if (!haystack.includes(q)) return false;
         }
         return true;
@@ -1143,8 +1219,10 @@
 
       if (sortBy === 'score') {
         filtered.sort((a, b) => (b.score || 0) - (a.score || 0));
+      } else if (sortBy === 'found_newest') {
+        filtered.sort((a, b) => getTimeSortValue(b.found_at) - getTimeSortValue(a.found_at));
       } else {
-        filtered.sort((a, b) => String(b.found_at || '').localeCompare(String(a.found_at || '')));
+        filtered.sort((a, b) => getTimeSortValue(b.posted_at || b.found_at) - getTimeSortValue(a.posted_at || a.found_at));
       }
 
       document.getElementById('resultCount').textContent = `Hiển thị ${filtered.length} / ${allLeads.length} lead`;
@@ -1170,6 +1248,11 @@
         const kwHtml = (lead.keywords || [])
           .map(k => `<span class="kw-tag">#${escapeHtml(k)}</span>`).join('');
 
+        const groupInfo = getGroupInfo(lead);
+        const postedDisplay = lead.posted_at
+          ? (lead.posted_at_raw ? `${lead.posted_at} (${lead.posted_at_raw})` : lead.posted_at)
+          : (lead.found_at || 'Chưa rõ');
+
         return `
           <article class="lead-card ${cardClass}">
             <div class="lead-header">
@@ -1178,7 +1261,16 @@
                 ${regionsHtml}
                 <span class="badge-status st-${escapeHtml(st)}">${escapeHtml(st)}</span>
               </div>
-              <span class="lead-time">${escapeHtml(lead.found_at || '')}</span>
+              <span class="lead-time" title="Thời gian bot quét được">Quét: ${escapeHtml(lead.found_at || '')}</span>
+            </div>
+
+            <div class="lead-source-row">
+              <a class="lead-group-link" href="${escapeHtml(groupInfo.url)}" target="_blank" rel="noopener noreferrer" title="Nhóm: ${escapeHtml(groupInfo.name)}">
+                👥 ${escapeHtml(groupInfo.name)}
+              </a>
+              <span class="lead-posted-time" title="Thời gian đăng bài trên Facebook">
+                🕒 Đăng: ${escapeHtml(postedDisplay)}
+              </span>
             </div>
 
             <div class="lead-title">${escapeHtml(lead.title || 'Bài đăng Facebook')}</div>
