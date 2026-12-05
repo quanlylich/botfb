@@ -666,6 +666,116 @@
         font-size: 22px;
       }
     }
+  
+    /* Template Manager & Comment Modal Enhancements */
+    .modal-lg {
+      max-width: 680px;
+    }
+    .tpl-select-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .tpl-select-row select {
+      flex: 1;
+      min-width: 180px;
+      background: var(--bg-base);
+      color: var(--text-primary);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      font-size: 13px;
+      font-family: inherit;
+    }
+    .tpl-check-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      margin-top: 8px;
+      user-select: none;
+    }
+    .tpl-check-row input[type="checkbox"] {
+      accent-color: var(--accent-indigo);
+      width: 15px;
+      height: 15px;
+      cursor: pointer;
+    }
+    .tpl-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 260px;
+      overflow-y: auto;
+      margin-bottom: 14px;
+      padding-right: 4px;
+    }
+    .tpl-item {
+      background: var(--bg-base);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .tpl-item-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .tpl-item-name {
+      font-weight: 600;
+      font-size: 13.5px;
+      color: var(--text-primary);
+    }
+    .tpl-item-body {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      white-space: pre-line;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .tpl-form {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .tpl-form input[type="text"] {
+      background: var(--bg-base);
+      color: var(--text-primary);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      font-size: 13px;
+      font-family: inherit;
+    }
+    .tpl-form textarea {
+      min-height: 95px;
+      margin: 0;
+    }
+    .tpl-hint {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+    .btn-danger-ghost {
+      color: var(--danger);
+      border-color: rgba(244, 63, 94, 0.3);
+    }
+    .btn-danger-ghost:hover {
+      background: rgba(244, 63, 94, 0.12);
+    }
+
   </style>
 </head>
 <body>
@@ -682,6 +792,9 @@
         </div>
       </div>
       <div class="topbar-actions">
+        <button class="btn" id="btnManageTemplates" title="Quản lý bộ mẫu tin nhắn / bình luận">
+          📝 Mẫu tin nhắn
+        </button>
         <button class="btn" id="btnRefresh" title="Tải lại leads.json">
           ↻ Làm mới
         </button>
@@ -763,17 +876,46 @@
     <section class="leads-grid" id="leadsGrid"></section>
   </main>
 
-  <!-- Quick Script Modal -->
+  <!-- Quick Comment / Script Modal -->
   <div class="modal-backdrop" id="scriptModal">
     <div class="modal">
       <div class="modal-header">
-        <h3>Kịch bản nhắn tin nhanh</h3>
+        <h3>Gửi bình luận theo mẫu viết sẵn</h3>
         <button class="btn btn-sm" id="closeModal">✕</button>
       </div>
-      <textarea id="scriptText"></textarea>
+      <div class="tpl-select-row">
+        <select id="modalTemplateSelect" title="Chọn mẫu tin nhắn"></select>
+        <button class="btn btn-sm" id="btnOpenTplFromScript" type="button">⚙ Quản lý mẫu</button>
+      </div>
+      <textarea id="scriptText" placeholder="Chọn mẫu hoặc chỉnh sửa nội dung bình luận trước khi gửi..."></textarea>
+      <label class="tpl-check-row">
+        <input type="checkbox" id="autoMarkContacted" checked />
+        <span>Tự động chuyển trạng thái lead sang <strong>Đã liên hệ</strong> sau khi bấm gửi</span>
+      </label>
       <div class="modal-footer">
-        <button class="btn" id="btnCopyOnly">Copy nội dung</button>
-        <a class="btn btn-primary" id="btnCopyAndOpen" target="_blank" rel="noopener noreferrer">Copy & Mở Facebook</a>
+        <button class="btn" id="btnCopyOnly" type="button">Copy mẫu</button>
+        <a class="btn btn-primary" id="btnCopyAndOpen" target="_blank" rel="noopener noreferrer">Copy & Mở bài viết ↗</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Template Manager Modal -->
+  <div class="modal-backdrop" id="templateModal">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <h3>Bộ quản lý mẫu tin nhắn / bình luận</h3>
+        <button class="btn btn-sm" id="closeTemplateModal">✕</button>
+      </div>
+      <div class="tpl-list" id="tplListContainer"></div>
+      <div class="tpl-form">
+        <input type="hidden" id="tplEditId" value="" />
+        <input type="text" id="tplNameInput" placeholder="Tên mẫu (VD: Phóng sự cưới, Kỉ yếu, Ngoại cảnh...)" />
+        <textarea id="tplContentInput" placeholder="Nhập nội dung mẫu... Dùng {region} để tự động điền khu vực của bài viết."></textarea>
+        <div class="tpl-hint">Mẹo: Gõ <code>{region}</code> trong nội dung để tự động thay bằng khu vực của khách (VD: Hải Phòng, Hải Dương).</div>
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
+          <button class="btn btn-sm" id="btnResetTplForm" type="button" style="display:none;">Hủy sửa</button>
+          <button class="btn btn-sm btn-primary" id="btnSaveTpl" type="button">+ Lưu mẫu</button>
+        </div>
       </div>
     </div>
   </div>
@@ -1065,8 +1207,8 @@
                 </select>
               </div>
               <div class="lead-actions-right">
-                <button class="btn btn-sm" onclick="openScriptModal('${escapeHtml(lead.id)}')">💬 Mẫu tin</button>
-                <a class="btn btn-sm btn-primary" href="${escapeHtml(lead.url)}" target="_blank" rel="noopener noreferrer">Mở Facebook ↗</a>
+                <button class="btn btn-sm" onclick="openScriptModal('${escapeHtml(lead.id)}')" title="Chọn mẫu & copy bình luận vào bài viết">💬 Gửi CMT</button>
+                <a class="btn btn-sm btn-primary" href="${escapeHtml(lead.url)}" target="_blank" rel="noopener noreferrer" title="${isDirectPostUrl(lead.url) ? 'Mở trực tiếp bài viết Facebook' : 'Mở link Facebook (bài chưa có permalink riêng)'}">Mở bài viết ↗</a>
               </div>
             </div>
           </article>
@@ -1079,20 +1221,147 @@
       renderLeads();
     }
 
+    const TEMPLATE_STORAGE_KEY = 'wlh_crm_templates_v1';
+    const DEFAULT_TEMPLATES = [
+      {
+        id: 'tpl_psc',
+        name: 'Phóng sự cưới',
+        content: 'Chào bạn, mình thấy bạn đang tìm thợ chụp phóng sự cưới tại {region}. Bên mình chuyên chụp phóng sự cưới tự nhiên, bắt trọn khoảnh khắc cảm xúc. Bạn cho mình xin ngày dự kiến để mình gửi bảng giá và album thực tế gần đây nhé!'
+      },
+      {
+        id: 'tpl_ky',
+        name: 'Chụp kỉ yếu',
+        content: 'Chào bạn, bên mình nhận chụp kỉ yếu tại {region} với chi phí hợp lý, hỗ trợ tạo dáng nhiệt tình và trả ảnh nhanh. Bạn nhắn mình ngày chụp và số lượng người để mình báo giá tốt nhất nhé!'
+      },
+      {
+        id: 'tpl_sk',
+        name: 'Chụp sự kiện',
+        content: 'Chào bạn, bên mình chuyên chụp sự kiện / khai trương / hội nghị tại {region}, giao ảnh nhanh trong ngày. Bạn cho mình xin thời gian và địa điểm để mình gửi báo giá chi tiết nhé!'
+      },
+      {
+        id: 'tpl_nc',
+        name: 'Chụp ngoại cảnh',
+        content: 'Chào bạn, mình nhận chụp ngoại cảnh / chân dung tại {region}, hỗ trợ chọn concept và góc chụp tự nhiên. Bạn inbox mình lịch dự kiến để mình gửi ảnh mẫu và báo giá nhé!'
+      }
+    ];
+
+    function loadTemplates() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(TEMPLATE_STORAGE_KEY));
+        if (Array.isArray(saved) && saved.length > 0) return saved;
+      } catch (e) {}
+      return JSON.parse(JSON.stringify(DEFAULT_TEMPLATES));
+    }
+
+    let messageTemplates = loadTemplates();
+    let currentModalLeadId = null;
+
+    function saveTemplates() {
+      localStorage.setItem(TEMPLATE_STORAGE_KEY, JSON.stringify(messageTemplates));
+    }
+
+    function isDirectPostUrl(url) {
+      if (!url) return false;
+      return /\/posts\/|\/permalink\/|multi_permalinks|story_fbid|pfbid/i.test(url);
+    }
+
+    function applyTemplateForLead(tplContent, lead) {
+      const regionText = (lead?.regions || []).filter(r => r !== 'Chưa rõ khu vực').join(', ') || 'khu vực của bạn';
+      return String(tplContent || '').replace(/\{region\}/gi, regionText);
+    }
+
+    function pickBestTemplateId(lead) {
+      const text = ((lead?.title || '') + ' ' + (lead?.snippet || '')).toLowerCase();
+      if (/kỉ yếu|kỷ yếu|yearbook/.test(text)) {
+        const found = messageTemplates.find(t => /kỉ yếu|kỷ yếu/i.test(t.name));
+        if (found) return found.id;
+      }
+      if (/sự kiện|event|khai trương|hội nghị|tất niên/.test(text)) {
+        const found = messageTemplates.find(t => /sự kiện/i.test(t.name));
+        if (found) return found.id;
+      }
+      if (/ngoại cảnh|áo dài|chân dung/.test(text)) {
+        const found = messageTemplates.find(t => /ngoại cảnh/i.test(t.name));
+        if (found) return found.id;
+      }
+      return messageTemplates[0]?.id || '';
+    }
+
+    function populateModalTemplateSelect(selectedId) {
+      const sel = document.getElementById('modalTemplateSelect');
+      sel.innerHTML = messageTemplates.map(t =>
+        `<option value="${escapeHtml(t.id)}" ${t.id === selectedId ? 'selected' : ''}>${escapeHtml(t.name)}</option>`
+      ).join('');
+    }
+
     function openScriptModal(leadId) {
       const lead = allLeads.find(l => l.id === leadId);
       if (!lead) return;
-      const regionText = (lead.regions || []).filter(r => r !== 'Chưa rõ khu vực').join(', ') || 'khu vực của bạn';
+      currentModalLeadId = lead.id;
       currentModalUrl = lead.url;
 
-      const template =
-        `Chào bạn, mình thấy bài đăng bạn đang tìm thợ chụp phóng sự cưới tại ${regionText}.\n` +
-        `Bên mình chuyên chụp phóng sự cưới phong cách tự nhiên, bắt khoảnh khắc cảm xúc chân thực (documentary/candid).\n` +
-        `Bạn có thể cho mình xin ngày dự kiến tổ chức để mình gửi bảng giá chi tiết và một số album thực tế gần đây cho bạn tham khảo nhé!`;
-
-      document.getElementById('scriptText').value = template;
+      const bestId = pickBestTemplateId(lead);
+      populateModalTemplateSelect(bestId);
+      const tpl = messageTemplates.find(t => t.id === bestId) || messageTemplates[0];
+      document.getElementById('scriptText').value = applyTemplateForLead(tpl ? tpl.content : '', lead);
       document.getElementById('btnCopyAndOpen').href = lead.url;
       document.getElementById('scriptModal').classList.add('open');
+    }
+
+    function renderTemplateManager() {
+      const container = document.getElementById('tplListContainer');
+      if (!messageTemplates.length) {
+        container.innerHTML = '<div style="color:var(--text-muted);font-size:13px;text-align:center;padding:12px;">Chưa có mẫu nào. Hãy thêm mẫu mới bên dưới.</div>';
+        return;
+      }
+      container.innerHTML = messageTemplates.map(t => `
+        <div class="tpl-item">
+          <div class="tpl-item-head">
+            <span class="tpl-item-name">${escapeHtml(t.name)}</span>
+            <div style="display:flex;gap:6px;">
+              <button class="btn btn-sm" type="button" onclick="editTemplate('${escapeHtml(t.id)}')">Sửa</button>
+              <button class="btn btn-sm btn-danger-ghost" type="button" onclick="deleteTemplate('${escapeHtml(t.id)}')">Xóa</button>
+            </div>
+          </div>
+          <div class="tpl-item-body">${escapeHtml(t.content)}</div>
+        </div>
+      `).join('');
+    }
+
+    function resetTemplateForm() {
+      document.getElementById('tplEditId').value = '';
+      document.getElementById('tplNameInput').value = '';
+      document.getElementById('tplContentInput').value = '';
+      document.getElementById('btnSaveTpl').textContent = '+ Lưu mẫu';
+      document.getElementById('btnResetTplForm').style.display = 'none';
+    }
+
+    function editTemplate(id) {
+      const tpl = messageTemplates.find(t => t.id === id);
+      if (!tpl) return;
+      document.getElementById('tplEditId').value = tpl.id;
+      document.getElementById('tplNameInput').value = tpl.name;
+      document.getElementById('tplContentInput').value = tpl.content;
+      document.getElementById('btnSaveTpl').textContent = '✓ Cập nhật mẫu';
+      document.getElementById('btnResetTplForm').style.display = 'inline-flex';
+      document.getElementById('tplNameInput').focus();
+    }
+
+    function deleteTemplate(id) {
+      if (messageTemplates.length <= 1) {
+        showToast('Cần giữ lại ít nhất 1 mẫu tin nhắn.');
+        return;
+      }
+      messageTemplates = messageTemplates.filter(t => t.id !== id);
+      saveTemplates();
+      renderTemplateManager();
+      showToast('Đã xóa mẫu tin nhắn');
+    }
+
+    function openTemplateModal() {
+      resetTemplateForm();
+      renderTemplateManager();
+      document.getElementById('templateModal').classList.add('open');
     }
 
     // Event bindings
@@ -1123,10 +1392,58 @@
       showToast('Đã copy kịch bản nhắn tin!');
     });
 
+    document.getElementById('modalTemplateSelect').addEventListener('change', e => {
+      const tpl = messageTemplates.find(t => t.id === e.target.value);
+      const lead = allLeads.find(l => l.id === currentModalLeadId);
+      if (tpl) {
+        document.getElementById('scriptText').value = applyTemplateForLead(tpl.content, lead);
+      }
+    });
+
     document.getElementById('btnCopyAndOpen').addEventListener('click', async () => {
-      await navigator.clipboard.writeText(document.getElementById('scriptText').value);
-      showToast('Đã copy tin nhắn & mở Facebook!');
+      try {
+        await navigator.clipboard.writeText(document.getElementById('scriptText').value);
+      } catch (e) {}
+      if (document.getElementById('autoMarkContacted').checked && currentModalLeadId) {
+        updateLeadStatus(currentModalLeadId, 'Đã liên hệ');
+      }
+      showToast('Đã copy mẫu CMT! Dán (Ctrl+V) vào bài viết vừa mở.');
       document.getElementById('scriptModal').classList.remove('open');
+    });
+
+    document.getElementById('btnManageTemplates').addEventListener('click', openTemplateModal);
+    document.getElementById('btnOpenTplFromScript').addEventListener('click', () => {
+      document.getElementById('scriptModal').classList.remove('open');
+      openTemplateModal();
+    });
+    document.getElementById('closeTemplateModal').addEventListener('click', () => {
+      document.getElementById('templateModal').classList.remove('open');
+    });
+    document.getElementById('templateModal').addEventListener('click', e => {
+      if (e.target.id === 'templateModal') e.target.classList.remove('open');
+    });
+    document.getElementById('btnResetTplForm').addEventListener('click', resetTemplateForm);
+    document.getElementById('btnSaveTpl').addEventListener('click', () => {
+      const editId = document.getElementById('tplEditId').value.trim();
+      const name = document.getElementById('tplNameInput').value.trim();
+      const content = document.getElementById('tplContentInput').value.trim();
+      if (!name || !content) {
+        showToast('Vui lòng nhập đủ tên mẫu và nội dung.');
+        return;
+      }
+      if (editId) {
+        const idx = messageTemplates.findIndex(t => t.id === editId);
+        if (idx !== -1) {
+          messageTemplates[idx] = { id: editId, name, content };
+        }
+        showToast('Đã cập nhật mẫu tin nhắn');
+      } else {
+        messageTemplates.push({ id: 'tpl_' + Date.now(), name, content });
+        showToast('Đã thêm mẫu tin nhắn mới');
+      }
+      saveTemplates();
+      resetTemplateForm();
+      renderTemplateManager();
     });
 
     // Export / Import trạng thái CRM
