@@ -78,7 +78,7 @@ def send_lead_alert(lead):
     keywords_safe = escape_html(", ".join(lead["keywords"]))
     source_mode = escape_html(lead.get("source_mode", "Feed"))
     msg = (
-        f"🔥 <b>PHÁT HIỆN LEAD PHÓNG SỰ CƯỚI MỚI</b>\n"
+        f"🔥 <b>PHÁT HIỆN LEAD CHỤP ẢNH MỚI</b>\n"
         f"📍 <b>Khu vực:</b> {regions_safe}\n"
         f"⭐ <b>Điểm khớp:</b> {lead['score']}/100\n"
         f"🧭 <b>Chế độ quét:</b> {source_mode}\n"
@@ -118,18 +118,24 @@ def parse_cookies(raw_json):
 
 
 def analyze_post(text, cfg):
+    """Phân tích bài viết qua 4 lớp lọc. Trả về (kết_quả, lý_do_loại)."""
     text_lower = text.lower()
 
     # Lớp 4: Loại bỏ bài quảng cáo / seeding từ studio khác
-    if any(neg.lower() in text_lower for neg in cfg.get("negative_keywords", [])):
-        return None
+    matched_neg = [neg for neg in cfg.get("negative_keywords", []) if neg.lower() in text_lower]
+    if matched_neg:
+        return None, f"Dính từ khóa loại trừ: {matched_neg[:3]}"
 
     # Lớp 1 & 2: Kiểm tra từ khóa Nhu cầu + Dịch vụ
     matched_intent = [kw for kw in cfg.get("intent_keywords", []) if kw.lower() in text_lower]
     matched_service = [kw for kw in cfg.get("service_keywords", []) if kw.lower() in text_lower]
 
-    if not matched_intent or not matched_service:
-        return None
+    if not matched_intent and not matched_service:
+        return None, "Thiếu cả từ khóa Nhu cầu (intent) và Dịch vụ (service)"
+    if not matched_intent:
+        return None, f"Thiếu từ khóa Nhu cầu (đã khớp dịch vụ: {matched_service[:3]})"
+    if not matched_service:
+        return None, f"Thiếu từ khóa Dịch vụ (đã khớp nhu cầu: {matched_intent[:3]})"
 
     # Lớp 3: Xác định khu vực
     detected_regions = []
@@ -142,14 +148,14 @@ def analyze_post(text, cfg):
 
     target_regions = cfg.get("target_regions", [])
     if target_regions and not any(r in target_regions for r in detected_regions):
-        return None
+        return None, f"Sai khu vực (phát hiện: {detected_regions}, yêu cầu: {target_regions})"
 
     score = 60 + min(len(matched_intent) * 10, 20) + min(len(matched_service) * 10, 20)
     return {
         "regions": detected_regions,
         "keywords": list(dict.fromkeys(matched_intent + matched_service)),
         "score": min(score, 100),
-    }
+    }, None
 
 
 def expand_see_more(article):
@@ -165,6 +171,107 @@ def expand_see_more(article):
         pass
 
 
+def extract_main_post_text(article):
+    """
+    Trích xuất nội dung bài viết chính trực tiếp từ DOM đang hiển thị (KHÔNG dùng detached clone.innerText),
+    loại bỏ hoàn toàn phần bình luận bên dưới.
+    Trả về dict: {is_comment, text, raw_preview, method}
+    """
+    try:
+        result = article.evaluate(
+            """(el) => {
+                // 1. Bỏ qua nếu bản thân khung này là bình luận / phản hồi lồng bên trong
+                const label = (el.getAttribute('aria-label') || '').toLowerCase();
+                if (
+                    label.startsWith('bình luận') ||
+                    label.startsWith('comment') ||
+                    label.startsWith('phản hồi') ||
+                    label.startsWith('reply')
+                ) {
+                    return { is_comment: true, text: '', raw_preview: '', method: 'comment_node' };
+                }
+
+                // Kiểm tra xem thẻ này có nằm bên trong một article cha hay không
+                if (el.parentElement && el.parentElement.closest('[role="article"]')) {
+                    return { is_comment: true, text: '', raw_preview: '', method: 'nested_article' };
+                }
+
+                const rawLiveText = (el.innerText || el.textContent || '').trim();
+                const rawPreview = rawLiveText.replace(/\\s+/g, ' ').slice(0, 120);
+
+                // Cách 1: Đọc trực tiếp khối nội dung chuẩn trên DOM thật
+                const msgNodes = el.querySelectorAll('[data-ad-preview="message"], [data-ad-comet-preview="message"]');
+                if (msgNodes.length > 0) {
+                    const parts = [];
+                    msgNodes.forEach(n => {
+                        const closestArt = n.closest('[role="article"]');
+                        if (!closestArt || closestArt === el) {
+                            const t = (n.innerText || n.textContent || '').trim();
+                            if (t) parts.push(t);
+                        }
+                    });
+                    if (parts.length > 0) {
+                        return { is_comment: false, text: parts.join('\\n'), raw_preview: rawPreview, method: 'ad_preview' };
+                    }
+                }
+
+                // Cách 2: Đọc các khối div[dir="auto"] trên DOM thật (hỗ trợ bài nền màu & Group Search)
+                // Chỉ lấy các khối nằm TRƯỚC thanh nút Thích / Bình luận / Chia sẻ và không thuộc bình luận lồng
+                const actionBtn = Array.from(el.querySelectorAll('[role="button"], span')).find(n => {
+                    const txt = (n.innerText || '').trim();
+                    return txt === 'Thích' || txt === 'Bình luận' || txt === 'Chia sẻ' || txt === 'Like' || txt === 'Comment' || txt === 'Share';
+                });
+
+                const autoNodes = el.querySelectorAll('div[dir="auto"]');
+                const autoParts = [];
+                autoNodes.forEach(n => {
+                    const closestArt = n.closest('[role="article"]');
+                    if (closestArt && closestArt !== el) return;
+                    if (n.closest('form')) return;
+                    if (n.closest('[aria-label*="Bình luận"], [aria-label*="Comment"], [aria-label*="Viết bình luận"], [aria-label*="Write a comment"]')) return;
+                    if (actionBtn) {
+                        const pos = n.compareDocumentPosition(actionBtn);
+                        // Nếu n nằm sau actionBtn (không đứng trước actionBtn) thì bỏ qua
+                        if (!(pos & Node.DOCUMENT_POSITION_FOLLOWING)) return;
+                    }
+                    const t = (n.innerText || n.textContent || '').trim();
+                    if (t && t.length >= 2 && !autoParts.includes(t)) {
+                        autoParts.push(t);
+                    }
+                });
+
+                if (autoParts.length > 0) {
+                    const joined = autoParts.join('\\n').trim();
+                    if (joined.length >= 15) {
+                        return { is_comment: false, text: joined, raw_preview: rawPreview, method: 'dir_auto' };
+                    }
+                }
+
+                // Cách 3: Fallback đọc trực tiếp el.innerText trên DOM thật và cắt trước thanh hành động / bình luận
+                const stopMarkers = [
+                    '\\nThích\\n', '\\nBình luận\\n', '\\nChia sẻ\\n',
+                    '\\nLike\\n', '\\nComment\\n', '\\nShare\\n',
+                    '\\nXem thêm bình luận', '\\nView more comments',
+                    '\\nPhù hợp nhất', '\\nMost relevant',
+                    '\\nViết bình luận', '\\nWrite a comment',
+                    '\\nTất cả cảm xúc:'
+                ];
+                let cutIdx = rawLiveText.length;
+                for (const marker of stopMarkers) {
+                    const idx = rawLiveText.indexOf(marker);
+                    if (idx !== -1 && idx < cutIdx) {
+                        cutIdx = idx;
+                    }
+                }
+                const sliced = rawLiveText.slice(0, cutIdx).trim();
+                return { is_comment: false, text: sliced, raw_preview: rawPreview, method: 'live_slice' };
+            }"""
+        )
+        return result or {"is_comment": False, "text": "", "raw_preview": "", "method": "none"}
+    except Exception as e:
+        return {"is_comment": False, "text": "", "raw_preview": f"eval_error: {e}", "method": "error"}
+
+
 def check_checkpoint(page):
     """Kiểm tra tài khoản có bị văng đăng nhập hoặc Checkpoint không."""
     if "login" in page.url or "checkpoint" in page.url:
@@ -177,29 +284,59 @@ def check_checkpoint(page):
     return False
 
 
-def adaptive_scroll(page, target_posts, max_steps, delay_range):
-    """Cuộn trang ngẫu nhiên theo nhịp người thật cho đến khi đủ số bài hoặc hết số nhịp."""
+def get_post_selector(page, is_search=False):
+    """
+    Chọn selector phù hợp nhất cho trang hiện tại:
+    - Group Feed ưu tiên div[role="article"], fallback sang div[role="feed"] > div
+    - Group Search kiểm tra cả div[role="article"] và div[role="feed"] > div (chọn bộ có nhiều khung hơn)
+    """
+    art_count = page.locator('div[role="article"]').count()
+    feed_count = page.locator('div[role="feed"] > div').count()
+
+    if is_search:
+        if feed_count >= art_count and feed_count > 0:
+            return 'div[role="feed"] > div'
+        if art_count > 0:
+            return 'div[role="article"]'
+        # Fallback cuối cùng trên trang tìm kiếm
+        return 'div[role="main"] div[role="article"], div[role="feed"] > div'
+    else:
+        if art_count > 0:
+            return 'div[role="article"]'
+        if feed_count > 0:
+            return 'div[role="feed"] > div'
+        return 'div[role="article"]'
+
+
+def adaptive_scroll(page, target_posts, max_steps, delay_range, is_search=False):
+    """Đợi tải khung bài viết và cuộn ngẫu nhiên theo nhịp người thật."""
     min_d, max_d = delay_range
+
+    # Đợi trang Facebook render xong vùng feed hoặc article
+    try:
+        page.wait_for_selector('div[role="feed"], div[role="article"]', timeout=10000)
+    except Exception:
+        pass
+
     last_count = 0
     stagnant_rounds = 0
 
-    for step in range(1, max_steps + 1):
-        articles = page.locator('div[role="article"]').all()
-        cur_count = len(articles)
+    for _ in range(1, max_steps + 1):
+        selector = get_post_selector(page, is_search=is_search)
+        cur_count = page.locator(selector).count()
         if cur_count >= target_posts:
             break
 
-        # Cuộn xuống một khoảng ngẫu nhiên
         delta_y = random.randint(950, 1750)
         page.mouse.wheel(0, delta_y)
         time.sleep(random.uniform(min_d, max_d))
 
-        # Thi thoảng nhích ngược nhẹ lên trên cho giống người đọc
         if random.random() < 0.2:
             page.mouse.wheel(0, -random.randint(120, 280))
             time.sleep(random.uniform(0.5, 1.1))
 
-        new_count = page.locator('div[role="article"]').count()
+        selector = get_post_selector(page, is_search=is_search)
+        new_count = page.locator(selector).count()
         if new_count <= last_count:
             stagnant_rounds += 1
             if stagnant_rounds >= 2:
@@ -208,24 +345,45 @@ def adaptive_scroll(page, target_posts, max_steps, delay_range):
             stagnant_rounds = 0
         last_count = new_count
 
-    return page.locator('div[role="article"]').all()
+    final_selector = get_post_selector(page, is_search=is_search)
+    return page.locator(final_selector).all(), final_selector
 
 
-def process_articles(articles, base_url, max_posts, cfg, seen_ids, leads, vn_time, source_mode):
-    """Phân tích danh sách thẻ bài viết, lọc 4 lớp, gửi Telegram và chống trùng."""
+def process_articles(articles, selector_used, base_url, max_posts, cfg, seen_ids, leads, vn_time, source_mode):
+    """Phân tích danh sách khung bài viết, bỏ qua bình luận, lọc 4 lớp và in log đầy đủ kể cả bài rỗng."""
     found_here = 0
-    total_check = min(len(articles), max_posts)
-    print(f"[INFO] [{source_mode}] Tìm thấy {len(articles)} khung bài viết, kiểm tra {total_check} bài...")
+    checked_posts = 0
+    skipped_comments = 0
+    print(f"[INFO] [{source_mode}] Dùng selector `{selector_used}` -> Tìm thấy {len(articles)} khung, bắt đầu lọc tối đa {max_posts} bài chính...")
 
-    for article in articles[:max_posts]:
+    for idx, article in enumerate(articles, start=1):
+        if checked_posts >= max_posts:
+            break
         try:
             expand_see_more(article)
-            text = article.inner_text(timeout=3000).strip()
-            if len(text) < 25:
+            extracted = extract_main_post_text(article)
+
+            if extracted.get("is_comment"):
+                skipped_comments += 1
                 continue
 
+            text = (extracted.get("text") or "").strip()
+            raw_preview = extracted.get("raw_preview", "")
+            method = extracted.get("method", "unknown")
+
+            if len(text) < 20:
+                short_text = " ".join(text.split())[:80]
+                print(
+                    f"[SKIP-EMPTY] ({source_mode}) Khung #{idx} rỗng/ngắn ({len(text)} ký tự, mode={method}) "
+                    f"| text=\"{short_text}\" | raw=\"{raw_preview}\""
+                )
+                continue
+
+            checked_posts += 1
+            short_preview = " ".join(text.split())[:110]
+
             # Trích xuất link gốc bài viết
-            link_el = article.locator('a[href*="/posts/"], a[href*="/permalink/"]').first
+            link_el = article.locator('a[href*="/posts/"], a[href*="/permalink/"], a[href*="multi_permalinks"]').first
             href = link_el.get_attribute("href", timeout=1500) if link_el.count() > 0 else base_url
             clean_url = href.split("?")[0] if href else base_url
             if clean_url.startswith("/"):
@@ -238,9 +396,10 @@ def process_articles(articles, base_url, max_posts, cfg, seen_ids, leads, vn_tim
                 post_id = hashlib.md5((clean_url + text[:100]).encode("utf-8")).hexdigest()
 
             if post_id in seen_ids:
+                print(f"[SKIP] ({source_mode}) Đã quét trước đó | \"{short_preview}\"")
                 continue
 
-            analysis = analyze_post(text, cfg)
+            analysis, reject_reason = analyze_post(text, cfg)
             if analysis:
                 lines = [ln.strip() for ln in text.split("\n") if ln.strip()]
                 title = lines[0][:100] if lines else "Bài đăng Facebook"
@@ -262,8 +421,14 @@ def process_articles(articles, base_url, max_posts, cfg, seen_ids, leads, vn_tim
                 seen_ids.add(post_id)
                 found_here += 1
                 print(f"[NEW LEAD] ({source_mode}) {analysis['regions']} | {analysis['score']}đ | {clean_url}")
-        except Exception:
+            else:
+                print(f"[SKIP] ({source_mode}) [{method}] {reject_reason} | \"{short_preview}\"")
+        except Exception as e:
+            print(f"[WARN] ({source_mode}) Bỏ qua khung #{idx} do lỗi đọc DOM: {e}")
             continue
+
+    if skipped_comments > 0:
+        print(f"[INFO] [{source_mode}] Đã tự động bỏ qua {skipped_comments} khung bình luận lồng bên trong.")
 
     return found_here
 
@@ -294,8 +459,8 @@ def run_feed_scan(page, base_url, max_posts, scroll_steps, delay_scroll, cfg, se
     if check_checkpoint(page):
         return None
 
-    articles = adaptive_scroll(page, max_posts, scroll_steps, delay_scroll)
-    return process_articles(articles, base_url, max_posts, cfg, seen_ids, leads, vn_time, label)
+    articles, selector_used = adaptive_scroll(page, max_posts, scroll_steps, delay_scroll, is_search=False)
+    return process_articles(articles, selector_used, base_url, max_posts, cfg, seen_ids, leads, vn_time, label)
 
 
 def run_group_search_scan(page, base_url, search_keywords, kw_count, max_posts, scroll_steps, delay_scroll, cfg, seen_ids, leads, vn_time):
@@ -307,13 +472,13 @@ def run_group_search_scan(page, base_url, search_keywords, kw_count, max_posts, 
         label = f"Group Search: '{kw}'"
         print(f"[INFO] [{label}] Tìm kiếm nội bộ: {search_url}")
         page.goto(search_url, wait_until="domcontentloaded", timeout=35000)
-        time.sleep(random.uniform(3.5, 6.5))
+        time.sleep(random.uniform(4.0, 7.0))
 
         if check_checkpoint(page):
             return None
 
-        articles = adaptive_scroll(page, max_posts, scroll_steps, delay_scroll)
-        found = process_articles(articles, base_url, max_posts, cfg, seen_ids, leads, vn_time, label)
+        articles, selector_used = adaptive_scroll(page, max_posts, scroll_steps, delay_scroll, is_search=True)
+        found = process_articles(articles, selector_used, base_url, max_posts, cfg, seen_ids, leads, vn_time, label)
         total_found += found
 
         if len(chosen_kws) > 1:
