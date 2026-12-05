@@ -6,7 +6,7 @@ import time
 import random
 import hashlib
 import requests
-from urllib.parse import quote
+from urllib.parse import quote, urlparse, parse_qs
 from datetime import datetime, timezone, timedelta
 from playwright.sync_api import sync_playwright
 
@@ -169,6 +169,112 @@ def expand_see_more(article):
             time.sleep(0.4)
     except Exception:
         pass
+
+
+
+def normalize_post_url(href, base_url):
+    """Chuẩn hóa đường dẫn bài viết Facebook, giữ nguyên ID bài thay vì cắt mất query."""
+    if not href:
+        return None
+    href = href.strip()
+    if href in ("#", "/") or href.startswith("javascript:"):
+        return None
+    if href.startswith("/"):
+        href = "https://www.facebook.com" + href
+
+    parsed = urlparse(href)
+    qs = parse_qs(parsed.query)
+    path = parsed.path or ""
+
+    # 1. Link chuẩn /posts/ hoặc /permalink/
+    if "/posts/" in path or "/permalink/" in path:
+        return f"https://www.facebook.com{path}"
+
+    # 2. Link dạng ?multi_permalinks=123456 -> giữ nguyên hoặc đổi sang /permalink/123456/
+    if "multi_permalinks" in qs and qs["multi_permalinks"]:
+        post_id = qs["multi_permalinks"][0].split(",")[0].strip()
+        if post_id:
+            return f"{base_url.rstrip('/')}/permalink/{post_id}/"
+
+    # 3. Link dạng story_fbid=...&id=...
+    if "story_fbid" in qs and "id" in qs:
+        return f"https://www.facebook.com/permalink.php?story_fbid={qs['story_fbid'][0]}&id={qs['id'][0]}"
+
+    # 4. Link ảnh trong nhóm có chứa set=gm.<POST_ID> hoặc set=pcb.<POST_ID>
+    if "set" in qs and qs["set"]:
+        m = re.search(r"(?:gm|pcb)\.(\d+)", qs["set"][0])
+        if m:
+            return f"{base_url.rstrip('/')}/permalink/{m.group(1)}/"
+
+    # 5. Link pfbid trực tiếp trong path
+    if "pfbid" in path:
+        return f"https://www.facebook.com{path}"
+
+    return None
+
+
+def extract_post_url(article, base_url):
+    """
+    Trích xuất link bài viết cụ thể từ khung article:
+    1) Quét các thẻ <a> thuộc bài chính (bỏ qua bình luận lồng bên trong).
+    2) Nếu Facebook chưa gắn href (lazy-load), tự động hover vào link thời gian đăng để Facebook sinh link thật.
+    """
+    js_find_links = """(el) => {
+        const anchors = Array.from(el.querySelectorAll('a[href]'));
+        const hrefs = [];
+        for (const a of anchors) {
+            const closestArt = a.closest('[role="article"]');
+            if (closestArt && closestArt !== el) continue;
+            if (a.closest('[aria-label*="Bình luận"], [aria-label*="Comment"]')) continue;
+            const h = a.getAttribute('href') || '';
+            if (h) hrefs.push(h);
+        }
+        return hrefs;
+    }"""
+
+    # Lần 1: Quét trực tiếp các href hiện có
+    try:
+        hrefs = article.evaluate(js_find_links)
+        for h in hrefs:
+            norm = normalize_post_url(h, base_url)
+            if norm:
+                return norm
+    except Exception:
+        pass
+
+    # Lần 2: Hover vào link thời gian (VD: "7 giờ", "3 ngày", "15 phút", "Vừa xong") để kích hoạt Facebook gắn href thật
+    try:
+        time_links = article.locator(
+            'a[role="link"]'
+        ).all()
+        time_pattern = re.compile(
+            r"(\d+\s*(giờ|phút|ngày|tuần|tháng|h|m|d|w)|vừa xong|hôm qua|just now|yesterday|tháng\s+\d+)",
+            re.IGNORECASE,
+        )
+        for tl in time_links[:8]:
+            try:
+                txt = (tl.inner_text(timeout=400) or "").strip()
+                aria = (tl.get_attribute("aria-label", timeout=400) or "").strip()
+                if time_pattern.search(txt) or time_pattern.search(aria):
+                    tl.hover(timeout=1200)
+                    time.sleep(0.3)
+                    h = tl.get_attribute("href", timeout=800)
+                    norm = normalize_post_url(h, base_url)
+                    if norm:
+                        return norm
+            except Exception:
+                continue
+
+        # Quét lại toàn bộ href sau khi đã hover
+        hrefs = article.evaluate(js_find_links)
+        for h in hrefs:
+            norm = normalize_post_url(h, base_url)
+            if norm:
+                return norm
+    except Exception:
+        pass
+
+    return base_url
 
 
 def extract_main_post_text(article):
@@ -382,12 +488,8 @@ def process_articles(articles, selector_used, base_url, max_posts, cfg, seen_ids
             checked_posts += 1
             short_preview = " ".join(text.split())[:110]
 
-            # Trích xuất link gốc bài viết
-            link_el = article.locator('a[href*="/posts/"], a[href*="/permalink/"], a[href*="multi_permalinks"]').first
-            href = link_el.get_attribute("href", timeout=1500) if link_el.count() > 0 else base_url
-            clean_url = href.split("?")[0] if href else base_url
-            if clean_url.startswith("/"):
-                clean_url = "https://www.facebook.com" + clean_url
+            # Trích xuất link gốc bài viết cụ thể (có hover chống lazy-load)
+            clean_url = extract_post_url(article, base_url)
 
             # Tạo ID chống trùng dựa trên link bài (ưu tiên) hoặc nội dung đầu
             if "/posts/" in clean_url or "/permalink/" in clean_url:
