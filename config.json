@@ -3,7 +3,10 @@
     "https://www.facebook.com/groups/975559519737889/",
     "https://www.facebook.com/groups/962027428043727/"
   ],
-  "target_regions": [],
+  "target_regions": [
+    "Hải Phòng",
+    "Hà Nội"
+  ],
   "max_posts_per_group": 12,
   "max_saved_leads": 500,
   "intent_keywords": [
@@ -36,6 +39,7 @@
   ],
   "negative_keywords": [
     "bên em nhận",
+    "nhận chụp",
     "ưu đãi",
     "giảm giá",
     "tuyển thợ",
@@ -48,6 +52,78 @@
     "book lịch ngay hôm nay"
   ],
   "locations": {
+    "Hải Phòng": [
+      "hải phòng",
+      "hp",
+      "ngô quyền",
+      "lê chân",
+      "hồng bàng",
+      "kiến an",
+      "thủy nguyên",
+      "dương kinh",
+      "đồ sơn",
+      "hải an",
+      "an dương",
+      "an lão",
+      "kiến thụy",
+      "tiên lãng",
+      "vĩnh bảo"
+    ],
+    "Hà Nội": [
+      "hà nội",
+      "hn",
+      "cầu giấy",
+      "đống đa",
+      "ba đình",
+      "hoàn kiếm",
+      "thanh xuân",
+      "long biên",
+      "hà đông",
+      "hai bà trưng",
+      "tây hồ",
+      "nam từ liêm",
+      "bắc từ liêm",
+      "hoàng mai",
+      "gia lâm",
+      "đông anh"
+    ],
+    "TP.HCM": [
+      "tp.hcm",
+      "tphcm",
+      "hcm",
+      "sài gòn",
+      "sg",
+      "quận 1",
+      "quận 3",
+      "quận 7",
+      "bình thạnh",
+      "thủ đức",
+      "tân bình",
+      "phú nhuận",
+      "gò vấp"
+    ],
+    "Đà Nẵng": [
+      "đà nẵng",
+      "dn",
+      "hải châu",
+      "sơn trà",
+      "ngũ hành sơn",
+      "thanh khê",
+      "liên chiểu",
+      "cẩm lệ"
+    ],
+    "Quảng Ninh": [
+      "quảng ninh",
+      "hạ long",
+      "cẩm phả",
+      "uông bí",
+      "móng cái",
+      "bãi cháy"
+    ],
+    "Hải Dương": [
+      "hải dương",
+      "chí linh",
+      "kinh môn"
     ]
   }
 }
