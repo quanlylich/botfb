@@ -1741,7 +1741,7 @@
         <div class="tpl-form">
           <input type="hidden" id="tplEditId" value="" />
           <input type="hidden" id="tplAttachModeInput" value="link" />
-          <input type="text" id="tplNameInput" autocomplete="off" placeholder="Tên mẫu (VD: Phóng sự cưới, Chụp kỉ yếu, Thợ phụ / CTV...)" />
+          <input type="text" id="tplNameInput" autocomplete="off" placeholder="Tên mẫu (VD: Tư vấn Khách lẻ, Báo giá sản phẩm, Thợ / CTV...)" />
           <div class="attach-mode-bar" id="tplAttachModeBar">
             <span class="attach-mode-label">Kiểu đính kèm:</span>
             <button type="button" class="attach-pill" data-tpl-attach="none">Chỉ chữ</button>
@@ -1816,49 +1816,25 @@
     const FB_APP_NAME = 'wlh_crm_main_app';
     const DEFAULT_FIREBASE_URL = 'https://hunter-lead-3563d-default-rtdb.asia-southeast1.firebasedatabase.app';
     const STATUS_LIST = ['Tất cả', 'Mới', 'Đã liên hệ', 'Đã chốt', 'Bỏ qua'];
-    const LEAD_TYPE_LIST = ['Tất cả', 'Khách lẻ', 'Thợ phụ / CTV'];
+    const LEAD_TYPE_LIST = ['Tất cả', 'Khách lẻ', 'Thợ / CTV'];
     const DEFAULT_REGIONS = ['Tất cả', 'Hải Phòng', 'Hải Dương', 'Hà Nội', 'TP.HCM', 'Đà Nẵng', 'Chưa rõ khu vực'];
 
     const DEFAULT_TEMPLATES = {
-      tpl_psc: {
-        id: 'tpl_psc',
-        name: 'Phóng sự cưới',
+      tpl_khach_le: {
+        id: 'tpl_khach_le',
+        name: 'Tư vấn Khách lẻ',
         attach_mode: 'link',
         link: '',
         image: '',
-        content: 'Chào bạn, bên mình nhận chụp phóng sự cưới tại {region}. Bạn cho mình xin ngày dự kiến để mình gửi báo giá và ảnh thực tế qua ib nhé!'
+        content: 'Chào bạn, bên mình có hỗ trợ đúng nhu cầu bạn đang tìm tại {region}. Bạn check ib để mình gửi thông tin chi tiết và báo giá nhé!'
       },
-      tpl_ctv: {
-        id: 'tpl_ctv',
-        name: 'Thợ phụ / CTV',
+      tpl_tho_ctv: {
+        id: 'tpl_tho_ctv',
+        name: 'Thợ / CTV',
         attach_mode: 'link',
         link: '',
         image: '',
-        content: 'Chào bác, em rảnh lịch và nhận chạy show tại {region} ạ. Bác check ib em gửi portfolio nhé!'
-      },
-      tpl_ky: {
-        id: 'tpl_ky',
-        name: 'Chụp kỉ yếu',
-        attach_mode: 'link',
-        link: '',
-        image: '',
-        content: 'Chào bạn, bên mình nhận chụp kỉ yếu tại {region}, trả ảnh nhanh. Bạn nhắn mình ngày chụp và số lượng để mình báo giá tốt nhất nhé!'
-      },
-      tpl_sk: {
-        id: 'tpl_sk',
-        name: 'Chụp sự kiện',
-        attach_mode: 'link',
-        link: '',
-        image: '',
-        content: 'Chào bạn, bên mình nhận quay chụp sự kiện tại {region}, giao file nhanh trong ngày. Bạn cho mình xin thời gian địa điểm để gửi báo giá nhé!'
-      },
-      tpl_nc: {
-        id: 'tpl_nc',
-        name: 'Chụp ngoại cảnh',
-        attach_mode: 'link',
-        link: '',
-        image: '',
-        content: 'Chào bạn, bên mình nhận chụp ngoại cảnh tại {region}. Bạn ib mình lịch dự kiến để mình gửi ảnh mẫu và báo giá nhé!'
+        content: 'Chào bạn, mình đang rảnh lịch và nhận hỗ trợ / hợp tác khu vực {region}. Bạn check ib trao đổi chi tiết nhé!'
       }
     };
 
@@ -1930,7 +1906,7 @@
     function highlightKeywords(text, keywords) {
       let safe = escapeHtml(text);
       if (!Array.isArray(keywords) || keywords.length === 0) return safe;
-      const filteredKws = keywords.filter(k => k && !/^(khách lẻ|thợ phụ \/ ctv|lịch:)/i.test(String(k).trim()));
+      const filteredKws = keywords.filter(k => k && !/^(khách lẻ|thợ(?: phụ)? \/ ctv|lịch:)/i.test(String(k).trim()));
       const sorted = [...filteredKws].sort((a, b) => b.length - a.length);
       sorted.forEach(kw => {
         const escapedKw = String(kw).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1958,8 +1934,8 @@
 
     function getLeadType(lead) {
       const raw = String(lead.lead_type || '').toLowerCase();
-      if (raw.includes('thợ phụ') || raw.includes('ctv') || raw.includes('cộng tác')) {
-        return 'Thợ phụ / CTV';
+      if (raw.includes('thợ') || raw.includes('ctv') || raw.includes('cộng tác') || raw.includes('đối tác')) {
+        return 'Thợ / CTV';
       }
       return 'Khách lẻ';
     }
@@ -2571,7 +2547,7 @@
       LEAD_TYPE_LIST.forEach(lt => {
         const btn = document.createElement('button');
         btn.className = `pill ${activeLeadType === lt ? 'active' : ''}`;
-        btn.textContent = lt === 'Thợ phụ / CTV' ? '🤝 Thợ phụ / CTV' : (lt === 'Khách lẻ' ? '👤 Khách lẻ' : lt);
+        btn.textContent = lt === 'Thợ / CTV' ? '🤝 Thợ / CTV' : (lt === 'Khách lẻ' ? '👤 Khách lẻ' : lt);
         btn.onclick = () => {
           activeLeadType = lt;
           renderLeadTypePills();
@@ -2762,8 +2738,8 @@
         ].filter(Boolean).join(' ');
 
         const leadType = getLeadType(lead);
-        const typeBadgeHtml = leadType === 'Thợ phụ / CTV'
-          ? `<span class="badge badge-type-sub">🤝 Thợ phụ / CTV</span>`
+        const typeBadgeHtml = leadType === 'Thợ / CTV'
+          ? `<span class="badge badge-type-sub">🤝 Thợ / CTV</span>`
           : `<span class="badge badge-type-client">👤 Khách lẻ</span>`;
         const dateBadgeHtml = lead.event_date
           ? `<span class="badge badge-date">🗓 ${escapeHtml(lead.event_date)}</span>`
@@ -2773,7 +2749,7 @@
 
         // Chỉ hiển thị các từ khóa dịch vụ/nhu cầu chưa bị lặp ở hàng badge phía trên
         const cleanKws = (lead.keywords || []).filter(k =>
-          k && !/^(khách lẻ|thợ phụ \/ ctv|lịch:)/i.test(String(k).trim())
+          k && !/^(khách lẻ|thợ(?: phụ)? \/ ctv|lịch:)/i.test(String(k).trim())
         );
         const kwHtml = cleanKws.length
           ? `<div class="kw-list">${cleanKws.map(k => `<span class="kw-tag">#${escapeHtml(k)}</span>`).join('')}</div>`
@@ -2985,24 +2961,22 @@
         if (hit) return hit.id;
       }
       const lt = getLeadType(lead).toLowerCase();
-      if (lt.includes('thợ phụ') || lt.includes('ctv')) {
-        const foundCtv = templates.find(t => /thợ phụ|ctv|cộng tác|show/i.test(t.name));
+      if (lt.includes('thợ') || lt.includes('ctv')) {
+        const foundCtv = templates.find(t => /thợ|ctv|cộng tác|đối tác|show/i.test(t.name));
         if (foundCtv) return foundCtv.id;
       }
       const text = `${lead?.service || ''} ${getSingleLeadContent(lead)}`.toLowerCase();
-      if (/kỉ yếu|kỷ yếu|yearbook/.test(text)) {
-        const found = templates.find(t => /kỉ yếu|kỷ yếu/i.test(t.name));
-        if (found) return found.id;
+      let best = templates[0];
+      let bestScore = 0;
+      for (const t of templates) {
+        const words = String(t.name || '').toLowerCase().split(/[^0-9a-zà-ỹ]+/i).filter(w => w.length >= 2 && !['mẫu','cmt','tư','vấn','khách','lẻ'].includes(w));
+        const score = words.reduce((acc, w) => acc + (text.includes(w) ? 1 : 0), 0);
+        if (score > bestScore) {
+          bestScore = score;
+          best = t;
+        }
       }
-      if (/sự kiện|event|khai trương|hội nghị|tất niên/.test(text)) {
-        const found = templates.find(t => /sự kiện/i.test(t.name));
-        if (found) return found.id;
-      }
-      if (/ngoại cảnh|áo dài|chân dung/.test(text)) {
-        const found = templates.find(t => /ngoại cảnh/i.test(t.name));
-        if (found) return found.id;
-      }
-      return templates[0]?.id || '';
+      return best?.id || '';
     }
 
     function setModalAttachModeUI(mode) {
