@@ -1689,8 +1689,12 @@
           <h3>Gửi bình luận theo mẫu</h3>
           <button class="btn btn-sm" id="closeModal" type="button">✕</button>
         </div>
-        <div class="ai-picked-banner" id="aiPickedBanner">
+        <div class="ai-picked-banner" id="aiPickedBanner" style="justify-content:space-between;gap:8px;flex-wrap:wrap;">
           <span id="aiPickedText">✨ AI đã chọn mẫu phù hợp</span>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <button class="btn btn-sm" id="btnCycleModalAiReply" type="button" style="display:none;padding:2px 8px;font-size:11px;" title="Đổi sang biến thể câu ngắn tự nhiên khác chống spam">↻ Đổi câu</button>
+            <button class="btn btn-sm" id="btnToggleModalAiReply" type="button" style="display:none;padding:2px 8px;font-size:11px;">📝 Dùng chữ mẫu gốc</button>
+          </div>
         </div>
         <div class="tpl-select-row">
           <select id="modalTemplateSelect" title="Chọn mẫu bình luận"></select>
@@ -1763,11 +1767,18 @@
             <img class="tpl-img-thumb" id="tplImgThumb" alt="Xem trước ảnh mẫu" />
             <div class="tpl-img-meta" id="tplImgMeta">Đã chọn ảnh mẫu</div>
           </div>
-          <textarea id="tplContentInput" placeholder="Nội dung mẫu bình luận (hỗ trợ {region} để điền tự động tỉnh/thành)"></textarea>
-          <div class="tpl-hint">AI chỉ chọn đúng mẫu khớp với nhu cầu của lead (không tự viết văn). Dùng <code>{region}</code> để điền khu vực.</div>
-          <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
-            <button class="btn btn-sm" id="btnResetTplForm" type="button" style="display:none;">Hủy sửa</button>
-            <button class="btn btn-sm btn-primary" id="btnSaveTpl" type="button">+ Lưu mẫu</button>
+          <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:#38bdf8;font-weight:600;margin:2px 0 4px;cursor:pointer;">
+            <input type="checkbox" id="tplAiWriteInput" style="width:15px;height:15px;accent-color:#6366f1;" />
+            <span>✨ AI tự viết biến thể chống spam theo văn phong mẫu này (giữ nguyên ảnh/link đính kèm)</span>
+          </label>
+          <textarea id="tplContentInput" placeholder="Nội dung mẫu bình luận cố định (dùng {region}) hoặc ví dụ văn phong để AI học theo..."></textarea>
+          <div class="tpl-hint">Khi bật <strong>✨ AI tự viết</strong>, AI sẽ tự viết câu ngắn gọn theo ngày/nhu cầu của bài (tránh Facebook quét spam) và tự đính kèm đúng ảnh/link của mẫu khớp ngách (Phóng sự cưới / Kỷ yếu...).</div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-top:4px;">
+            <button class="btn btn-sm" id="btnPrefillAiTpl" type="button" style="color:#a5b4fc;border-color:rgba(99,102,241,0.45);">✨ Điền sẵn mẫu AI</button>
+            <div style="display:flex; gap:8px;">
+              <button class="btn btn-sm" id="btnResetTplForm" type="button" style="display:none;">Hủy sửa</button>
+              <button class="btn btn-sm btn-primary" id="btnSaveTpl" type="button">+ Lưu mẫu</button>
+            </div>
           </div>
         </div>
       </div>
@@ -1819,19 +1830,28 @@
     const LEAD_TYPE_LIST = ['Tất cả', 'Khách lẻ', 'Thợ / CTV'];
     const DEFAULT_REGIONS = ['Tất cả', 'Hải Phòng', 'Hải Dương', 'Hà Nội', 'TP.HCM', 'Đà Nẵng', 'Chưa rõ khu vực'];
 
+    const DEFAULT_AI_COMMENT_STYLE =
+      'Khi bài CÓ ghi ngày/thời gian (VD: 17 và 18/1):\n' +
+      '  Bên mình còn lịch ngày 17 và 18/1 bạn ib mình nhé.\n' +
+      'Khi bài KHÔNG có thời gian (VD: tìm/tham khảo đơn vị/thợ chụp phóng sự cưới đẹp):\n' +
+      '  Bạn tham khảo bên mình nha\n' +
+      '  hoặc: Bạn cần chụp/quay hôm nào ib mình tư vấn nha';
+
     const DEFAULT_TEMPLATES = {
       tpl_khach_le: {
         id: 'tpl_khach_le',
-        name: 'Tư vấn Khách lẻ',
-        attach_mode: 'link',
+        name: 'Phóng sự cưới (AI tự viết)',
+        attach_mode: 'image',
+        ai_write: true,
         link: '',
         image: '',
-        content: 'Chào bạn, bên mình có hỗ trợ đúng nhu cầu bạn đang tìm tại {region}. Bạn check ib để mình gửi thông tin chi tiết và báo giá nhé!'
+        content: DEFAULT_AI_COMMENT_STYLE
       },
       tpl_tho_ctv: {
         id: 'tpl_tho_ctv',
         name: 'Thợ / CTV',
         attach_mode: 'link',
+        ai_write: false,
         link: '',
         image: '',
         content: 'Chào bạn, mình đang rảnh lịch và nhận hỗ trợ / hợp tác khu vực {region}. Bạn check ib trao đổi chi tiết nhé!'
@@ -1851,6 +1871,9 @@
 
     let allLeads = [];
     let templatesMap = { ...DEFAULT_TEMPLATES };
+    let globalAiWriteComment = true;
+    let currentModalUseAiReply = true;
+    let currentModalCustomAiDraft = '';
     let workerHeartbeat = null;
 
     let selectedLeadIds = new Set();
@@ -2221,6 +2244,9 @@
           fbDb.ref('crm_config/templates').set(DEFAULT_TEMPLATES).catch(() => {});
         }
 
+        if (val.like_cmt_settings && typeof val.like_cmt_settings.ai_write_comment === 'boolean') {
+          globalAiWriteComment = val.like_cmt_settings.ai_write_comment;
+        }
         workerHeartbeat = (val.worker_heartbeat && typeof val.worker_heartbeat === 'object') ? val.worker_heartbeat : null;
         updateWorkerStatusUI();
 
@@ -2932,7 +2958,77 @@
       }
     }
 
-    function applyTemplateForLead(tpl, lead, overrideAttachMode = null) {
+    function extractDateHintForLead(lead) {
+      const ev = String(lead?.event_date || '').trim();
+      if (ev) return ev.replace(/^(?:ngày|hôm)\s+/i, '').trim();
+      const txt = getSingleLeadContent(lead);
+      const m = txt.match(/(?:ngày\s*)?(\d{1,2}\s*(?:và|&|-|–|,)\s*\d{1,2}\s*\/\s*\d{1,2}(?:\s*(?:âm|dương|al|dl))?|\d{1,2}\s*\/\s*\d{1,2}(?:\s*(?:âm|dương|al|dl))?)/i);
+      if (m && m[1]) return m[1].replace(/\s+/g, ' ').trim();
+      const m2 = txt.match(/\b(cuối tuần này|tuần này|tuần sau|tháng này|tháng sau|tháng\s+\d{1,2})\b/i);
+      return (m2 && m2[1]) ? m2[1].replace(/\s+/g, ' ').trim() : '';
+    }
+
+    function detectActionPhraseForLead(lead) {
+      const txt = `${lead?.service || ''} ${getSingleLeadContent(lead)}`.toLowerCase();
+      const hasQuay = /\bquay\b|video|flycam/i.test(txt);
+      const hasChup = /\bchụp\b|ảnh|photo/i.test(txt);
+      if (hasQuay && hasChup) return 'quay chụp';
+      if (hasQuay) return 'quay';
+      return 'chụp';
+    }
+
+    function getNaturalReplyVariantsForLead(lead) {
+      const dt = extractDateHintForLead(lead);
+      const act = detectActionPhraseForLead(lead);
+      const lt = getLeadType(lead).toLowerCase();
+      const isSub = lt.includes('thợ') || lt.includes('ctv') || lt.includes('cộng tác') || lt.includes('đối tác');
+
+      const variants = [];
+      const savedAi = String(lead?.ai_reply || '').trim();
+      if (savedAi) variants.push(savedAi);
+
+      const pool = isSub
+        ? (dt
+            ? [
+                `Hôm ${dt} mình còn trống lịch nhé, bạn ib mình trao đổi chi tiết nha.`,
+                `Mình rảnh lịch ngày ${dt} nhé, bạn nhắn mình trao đổi thêm nha.`,
+                `Ngày ${dt} mình nhận được nhé, bạn check ib hoặc nhắn mình nha.`
+              ]
+            : [
+                `Mình nhận ${act} khu vực này nhé, bạn cần hôm nào ib mình trao đổi nha.`,
+                `Bên mình còn lịch trống đó bạn, cần ${act} ngày nào ib mình nhé.`,
+                `Mình nhận chạy lịch khu vực này nha, bạn ib mình trao đổi chi tiết nhé.`
+              ])
+        : (dt
+            ? [
+                `Bên mình còn lịch ngày ${dt} bạn ib mình nhé.`,
+                `Ngày ${dt} bên mình vẫn còn lịch, bạn ib mình tư vấn nha.`,
+                `Mình còn trống lịch ${dt} đó bạn, ib mình gửi thêm mẫu tham khảo nhé.`,
+                `Bên mình nhận lịch ngày ${dt} nha, bạn ib mình trao đổi thêm nhé.`
+              ]
+            : [
+                `Bạn tham khảo bên mình nha.`,
+                `Bạn cần ${act} hôm nào ib mình tư vấn nha.`,
+                `Bạn tham khảo mẫu bên mình nhé, cần ${act} ngày nào nhắn mình nha.`,
+                `Bên mình chuyên ${act} đây ạ, bạn dự định hôm nào ib mình tư vấn nhé.`
+              ]);
+
+      pool.forEach(item => {
+        if (!variants.includes(item)) variants.push(item);
+      });
+      return variants;
+    }
+
+    function resolveAiReplyTextForLead(lead, customDraft = '') {
+      const c = String(customDraft || '').trim();
+      if (c) return c;
+      const saved = String(lead?.ai_reply || '').trim();
+      if (saved) return saved;
+      const variants = getNaturalReplyVariantsForLead(lead);
+      return variants[0] || '';
+    }
+
+    function applyTemplateForLead(tpl, lead, overrideAttachMode = null, forceUseAi = null, customAiDraft = '') {
       const isObj = tpl && typeof tpl === 'object';
       const rawContent = isObj ? (tpl.content || '') : String(tpl || '');
       const mode = overrideAttachMode || (isObj ? resolveTemplateAttachMode(tpl) : 'none');
@@ -2940,11 +3036,21 @@
       const tplLink = (isObj && includeLink) ? String(tpl.link || '').trim() : '';
       const regionText = (lead?.regions || []).filter(r => r !== 'Chưa rõ khu vực').join(', ') || 'khu vực của bạn';
 
-      let out = String(rawContent)
-        .replace(/\{region\}/gi, regionText)
-        .replace(/\{link\}/gi, tplLink)
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
+      const useAi = forceUseAi !== null
+        ? Boolean(forceUseAi)
+        : (Boolean(isObj && tpl.ai_write) || globalAiWriteComment);
+
+      let out = '';
+      if (useAi) {
+        out = resolveAiReplyTextForLead(lead, customAiDraft);
+      }
+      if (!out) {
+        out = String(rawContent)
+          .replace(/\{region\}/gi, regionText)
+          .replace(/\{link\}/gi, tplLink)
+          .replace(/\n{3,}/g, '\n\n')
+          .trim();
+      }
 
       if (tplLink && !out.includes(tplLink)) {
         out = `${out}\n${tplLink}`;
@@ -2969,7 +3075,7 @@
       let best = templates[0];
       let bestScore = 0;
       for (const t of templates) {
-        const words = String(t.name || '').toLowerCase().split(/[^0-9a-zà-ỹ]+/i).filter(w => w.length >= 2 && !['mẫu','cmt','tư','vấn','khách','lẻ'].includes(w));
+        const words = String(t.name || '').toLowerCase().split(/[^0-9a-zà-ỹ]+/i).filter(w => w.length >= 2 && !['mẫu','cmt','tư','vấn','khách','lẻ','ai','tự','viết'].includes(w));
         const score = words.reduce((acc, w) => acc + (text.includes(w) ? 1 : 0), 0);
         if (score > bestScore) {
           bestScore = score;
@@ -3009,6 +3115,30 @@
       }).join('');
     }
 
+    function updateModalAiReplyBanner(lead, tpl) {
+      const banner = document.getElementById('aiPickedBanner');
+      const txtEl = document.getElementById('aiPickedText');
+      const toggleBtn = document.getElementById('btnToggleModalAiReply');
+      const cycleBtn = document.getElementById('btnCycleModalAiReply');
+      const tplName = String(tpl?.name || lead?.matched_template_name || '').trim();
+      const hasSavedAi = Boolean(String(lead?.ai_reply || '').trim());
+
+      if (currentModalUseAiReply) {
+        const srcTag = hasSavedAi && !currentModalCustomAiDraft ? '✨ AI đã viết riêng cho bài này' : '✨ Câu tự nhiên chống spam';
+        txtEl.textContent = tplName ? `${srcTag} • Ảnh/đính kèm: ${tplName}` : srcTag;
+        toggleBtn.textContent = '📝 Dùng chữ mẫu gốc';
+        toggleBtn.style.display = 'inline-flex';
+        cycleBtn.style.display = 'inline-flex';
+        banner.classList.add('show');
+      } else {
+        txtEl.textContent = tplName ? `📝 Đang dùng chữ mẫu gốc: ${tplName}` : '📝 Đang dùng chữ mẫu cố định';
+        toggleBtn.textContent = '✨ Dùng câu AI viết';
+        toggleBtn.style.display = 'inline-flex';
+        cycleBtn.style.display = 'none';
+        banner.classList.add('show');
+      }
+    }
+
     function applySelectedTemplateInModal(tplId, lead, overrideMode = null) {
       const templates = getTemplatesList();
       const tpl = templates.find(t => t.id === tplId) || templates[0];
@@ -3018,26 +3148,25 @@
         currentModalImageRef = String(tpl.image || '').trim();
       }
       setModalAttachModeUI(mode);
-      document.getElementById('scriptText').value = applyTemplateForLead(tpl, lead, mode);
+      document.getElementById('scriptText').value = applyTemplateForLead(
+        tpl, lead, mode, currentModalUseAiReply, currentModalCustomAiDraft
+      );
+      updateModalAiReplyBanner(lead, tpl);
     }
 
     function openScriptModal(leadId) {
       const lead = allLeads.find(l => l.id === leadId);
       if (!lead) return;
       currentModalLeadId = lead.id;
+      currentModalCustomAiDraft = '';
 
       const bestId = pickBestTemplateId(lead);
+      const templates = getTemplatesList();
+      const bestTpl = templates.find(t => t.id === bestId) || templates[0];
+      currentModalUseAiReply = Boolean(bestTpl?.ai_write) || globalAiWriteComment || Boolean(String(lead.ai_reply || '').trim());
+
       populateModalTemplateSelect(bestId, lead);
       applySelectedTemplateInModal(bestId, lead, null);
-
-      const banner = document.getElementById('aiPickedBanner');
-      const aiName = String(lead.matched_template_name || '').trim();
-      if (aiName) {
-        document.getElementById('aiPickedText').textContent = `✨ AI đã chọn mẫu phù hợp: ${aiName}`;
-        banner.classList.add('show');
-      } else {
-        banner.classList.remove('show');
-      }
 
       document.getElementById('btnCopyAndOpen').href = formatDirectPostUrl(lead.url, lead.group_url);
       updateWorkerStatusUI();
@@ -3061,7 +3190,7 @@
         return `
         <div class="tpl-item">
           <div class="tpl-item-head">
-            <span class="tpl-item-name">${escapeHtml(t.name)}<span class="tpl-item-badge">${escapeHtml(getAttachModeLabel(mode))}</span></span>
+            <span class="tpl-item-name">${escapeHtml(t.name)}<span class="tpl-item-badge">${escapeHtml(getAttachModeLabel(mode))}</span>${t.ai_write ? '<span class="tpl-item-badge" style="background:rgba(99,102,241,0.22);color:#a5b4fc;">✨ AI viết</span>' : ''}</span>
             <div style="display:flex;gap:6px;">
               <button class="btn btn-sm" type="button" onclick="editTemplate('${escapeHtml(t.id)}')">Sửa</button>
               <button class="btn btn-sm btn-danger-ghost" type="button" onclick="deleteTemplate('${escapeHtml(t.id)}')">Xóa</button>
@@ -3081,6 +3210,7 @@
       document.getElementById('tplLinkInput').value = '';
       document.getElementById('tplImageInput').value = '';
       document.getElementById('tplContentInput').value = '';
+      const aiChk = document.getElementById('tplAiWriteInput'); if (aiChk) aiChk.checked = false;
       setTplFormAttachMode('link');
       updateImagePreviewBox('tplImgPreviewBox', 'tplImgThumb', 'tplImgMeta', '', 'btnClearTplImage');
       document.getElementById('btnSaveTpl').textContent = '+ Lưu mẫu';
@@ -3095,6 +3225,7 @@
       document.getElementById('tplLinkInput').value = tpl.link || '';
       document.getElementById('tplImageInput').value = tpl.image || '';
       document.getElementById('tplContentInput').value = tpl.content;
+      const aiChk = document.getElementById('tplAiWriteInput'); if (aiChk) aiChk.checked = Boolean(tpl.ai_write);
       setTplFormAttachMode(resolveTemplateAttachMode(tpl));
       updateImagePreviewBox('tplImgPreviewBox', 'tplImgThumb', 'tplImgMeta', tpl.image || '', 'btnClearTplImage');
       document.getElementById('btnSaveTpl').textContent = '✓ Cập nhật mẫu';
@@ -3256,8 +3387,32 @@
       await navigator.clipboard.writeText(document.getElementById('scriptText').value);
       showToast('Đã copy mẫu bình luận');
     });
+    document.getElementById('btnToggleModalAiReply').addEventListener('click', () => {
+      const lead = allLeads.find(l => l.id === currentModalLeadId);
+      if (!lead) return;
+      currentModalUseAiReply = !currentModalUseAiReply;
+      const tplId = document.getElementById('modalTemplateSelect').value;
+      applySelectedTemplateInModal(tplId, lead, currentModalAttachMode);
+    });
+    document.getElementById('btnCycleModalAiReply').addEventListener('click', () => {
+      const lead = allLeads.find(l => l.id === currentModalLeadId);
+      if (!lead) return;
+      const variants = getNaturalReplyVariantsForLead(lead);
+      if (!variants.length) return;
+      const curText = document.getElementById('scriptText').value.split('\n')[0].trim();
+      const curIdx = variants.findIndex(v => v.trim() === curText);
+      const nextIdx = (curIdx >= 0 ? (curIdx + 1) : 0) % variants.length;
+      currentModalUseAiReply = true;
+      currentModalCustomAiDraft = variants[nextIdx];
+      const tplId = document.getElementById('modalTemplateSelect').value;
+      applySelectedTemplateInModal(tplId, lead, currentModalAttachMode);
+    });
     document.getElementById('modalTemplateSelect').addEventListener('change', e => {
       const lead = allLeads.find(l => l.id === currentModalLeadId);
+      const pickedTpl = getTemplatesList().find(t => t.id === e.target.value);
+      if (pickedTpl) {
+        currentModalUseAiReply = Boolean(pickedTpl.ai_write) || globalAiWriteComment;
+      }
       applySelectedTemplateInModal(e.target.value, lead, null);
     });
     document.querySelectorAll('#modalAttachModeBar .attach-pill').forEach(btn => {
@@ -3320,6 +3475,14 @@
       if (e.target.id === 'templateModal') e.target.classList.remove('open');
     });
     document.getElementById('btnResetTplForm').addEventListener('click', resetTemplateForm);
+    document.getElementById('btnPrefillAiTpl').addEventListener('click', () => {
+      resetTemplateForm();
+      document.getElementById('tplNameInput').value = 'Phóng sự cưới (AI tự viết)';
+      document.getElementById('tplContentInput').value = DEFAULT_AI_COMMENT_STYLE;
+      const aiChk = document.getElementById('tplAiWriteInput'); if (aiChk) aiChk.checked = true;
+      setTplFormAttachMode('image');
+      showToast('Đã điền sẵn văn phong mẫu AI — bấm Chọn ảnh rồi Lưu mẫu!');
+    });
     document.querySelectorAll('#tplAttachModeBar .attach-pill').forEach(btn => {
       btn.addEventListener('click', () => setTplFormAttachMode(btn.dataset.tplAttach));
     });
@@ -3385,6 +3548,7 @@
       const link = document.getElementById('tplLinkInput').value.trim();
       const image = document.getElementById('tplImageInput').value.trim();
       const content = document.getElementById('tplContentInput').value.trim();
+      const aiWrite = Boolean(document.getElementById('tplAiWriteInput')?.checked);
       if (!name || !content) {
         showToast('Vui lòng nhập đủ tên mẫu và nội dung');
         return;
@@ -3399,6 +3563,7 @@
           id: tplId,
           name,
           attach_mode: attachMode,
+          ai_write: aiWrite,
           link,
           image,
           content
